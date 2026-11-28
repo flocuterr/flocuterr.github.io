@@ -60,7 +60,7 @@ function parsePost(raw, file) {
   }
   for (const key of ["title", "date"]) {
     if (!meta[key]) {
-      throw new Error("${file} 的 front matter 缺少 ${key}");
+      throw new Error(`${file} 的 front matter 缺少 ${key}`);
     }
   }
   return { ...meta, body: match[2] };
