@@ -1,2 +1,13 @@
+# .gitignore —— 列出不希望 git 跟踪（也就是不提交到仓库）的东西。
+# 以 # 开头的是注释。匹配到的文件和文件夹会被 git 完全忽略。
+
+# npm 安装的依赖目录。体积很大，而且随时能还原，所以不进仓库。
+# 还原依据是这两个文件：
+#   package.json      记录"需要哪些依赖"
+#   package-lock.json 记录"每个依赖的精确版本号"
+# 在新电脑上执行 npm install 就能原样装回来。
 node_modules/
+
+# 构建产物。它由 build.mjs 从 src/ 生成，GitHub Actions 部署时会自己重新构建，
+# 所以仓库里只放源文件（src/），不放生成物（dist/）。
 dist/

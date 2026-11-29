@@ -1,0 +1,866 @@
+/* ============================================================
+   style.css —— 全站样式表
+   layout.html 里每个页面都通过 <link rel="stylesheet" href="/style.css"> 引入它。
+
+   CSS 的基本写法：
+       选择器 {          选中要设置样式的元素
+           属性: 值;     一条"声明"
+       }
+   例如  a { color: red; }  读作：所有 <a> 链接的文字是红色。
+
+   常用单位：
+       px   像素
+       rem  相对于"根字号"（浏览器默认 16px）。2rem = 32px。
+            用 rem 的好处：访客放大字体时，页面会跟着等比放大。
+       em   相对于当前元素自己的字号。
+       %    相对于父元素。
+   ============================================================ */
+
+/* ------------------------------------------------------------
+   第一部分：设计变量
+   --xxx 是"自定义属性"（俗称 CSS 变量），用 var(--xxx) 来取它的值。
+   好处：同一个值只写一次，全站统一；想换风格只改这一块。
+   :root 是一个特殊选择器，代表 <html> 元素。变量定义在这里，
+   页面上所有元素都能用到（变量会被继承）。
+   ------------------------------------------------------------ */
+:root {
+    --bg: #ffffff; /* 页面背景色 */
+    --text: #1f2328; /* 正文文字色 */
+    --muted: #656d76; /* 次要文字色：日期、引用等，比正文淡 */
+    --accent: #cb87cb; /* 强调色：链接、文章标题等 */
+    --border: #d0d7de; /* 分隔线、边框的颜色 */
+    --code-bg: #f6f8fa; /* 代码的背景色 */
+    --measure: 42rem; /* 正文最大宽度，约合每行 65–70 个字符，最好读 */
+    /* 字体栈：浏览器从左到右依次找，用第一个访客电脑上装了的字体。
+       system-ui = 系统默认字体；中间是各平台的中文备选字体；
+       最后的 sans-serif 是兜底（无衬线字体），保证总能显示。 */
+    --font-sans: system-ui, -apple-system, "Segoe UI", "Noto Sans CJK SC",
+        "PingFang SC", "Microsoft YaHei", sans-serif;
+    /* 等宽字体栈，用于代码：每个字符宽度相同，代码才对得齐 */
+    --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas,
+        monospace;
+    /* ---- 首页第一屏（第九部分）用的颜色 ---- */
+    --hero-fallback: linear-gradient(135deg, #ffd3e8, #d8cfff 52%, #bfe6ff); /* 没设背景图时，第一屏铺的渐变底色 */
+    --hero-veil: rgba(255, 255, 255, 0.7); /* 盖在背景图上的那层"纱"：白色半透明，让图变淡。想让图更清楚就把最后的 0.7 调小，更淡就调大 */
+    --badge-bg: rgba(255, 255, 255, 0.1); /* 链接按钮的底色（半透明白，在深色玻璃上略浅一点） */
+    --badge-border: rgba(255, 255, 255, 0.35); /* 链接按钮的边框色 */
+    /* 下面几项不随亮 / 暗主题变化，所以只在 :root 里定义一次（暗色配色里不用重复）：
+       终端窗口在两种主题下都是深色玻璃，里面的颜色是固定的 */
+    --hero-glass: rgba(26, 29, 58, 0.74); /* 终端窗口的"玻璃"底色：半透明的深蓝灰。最后的 0.74 越大，窗口越深、文字越清楚；越小，透出的渐变色越明显 */
+    --hero-border: linear-gradient(135deg, #ffb3d2, #c4b3ff 50%, #a5d4ff); /* 终端窗口边框的渐变色（粉 → 紫 → 蓝） */
+    --hero-text: #f3f5ff; /* 终端窗口里的文字色（浅色） */
+    --hero-muted: #c3c9e2; /* 终端窗口里的次要文字：路径、标题 */
+    --term-accent: #ffaed6; /* 终端里的强调色：提示符、光标、链接（粉色） */
+    --term-shadow: 0 1rem 2.6rem rgba(40, 30, 80, 0.3); /* 终端窗口和头像的阴影 */
+    --avatar-ring: #ffffff; /* 头像外面那一圈白边 */
+    --dot-red: #ff7a90; /* 终端标题栏三个小圆点的颜色：红、黄、绿 */
+    --dot-yellow: #ffcf5c;
+    --dot-green: #6be3ab;
+}
+
+/* 暗色配色——第一处：跟随系统。
+   @media (...) { ... } 叫"媒体查询"：只有括号里的条件成立时，里面的规则才生效。
+   :root:not([data-theme="light"]) 读作：
+       "选中 <html> 元素，但排除带有 data-theme="light" 的情况"
+   合起来：系统是暗色模式时启用暗色配色——除非访客手动选了亮色。
+
+   注意：暗色配色在下面写了两份（这里是第一份），改颜色时两处要一起改。 */
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+        --bg: #0d1117;
+        --text: #e6edf3;
+        --muted: #8d96a0;
+        --accent: #4493f8;
+        --border: #30363d;
+        --code-bg: #161b22;
+        /* 首页第一屏在暗色下的配色（第九部分） */
+        --hero-fallback: linear-gradient(135deg, #2a1c38, #171d3a 52%, #0f2838); /* 没设背景图时的渐变底色换成深色 */
+        --hero-veil: rgba(13, 17, 23, 0.72); /* 改盖一层深色的"纱"，让背景图变暗 */
+        --badge-bg: rgba(255, 255, 255, 0.06);
+        --badge-border: rgba(255, 255, 255, 0.22);
+        /* color-scheme 告诉浏览器"这个页面是暗色的"，
+           滚动条、输入框这些由浏览器绘制的部分也会改用暗色 */
+        color-scheme: dark;
+    }
+}
+
+/* 暗色配色——第二处：访客手动选了暗色。
+   [data-theme="dark"] 是"属性选择器"：选中带有 data-theme="dark" 属性的元素
+   （这个属性由 theme.js 设置）。这条规则不在媒体查询里，
+   所以无论系统是什么模式都生效 → 手动选择优先于系统设置。 */
+:root[data-theme="dark"] {
+    --bg: #0d1117;
+    --text: #e6edf3;
+    --muted: #8d96a0;
+    --accent: #4493f8;
+    --border: #30363d;
+    --code-bg: #161b22;
+    /* 首页第一屏在暗色下的配色（第九部分）——和上面那份保持一致 */
+    --hero-fallback: linear-gradient(135deg, #2a1c38, #171d3a 52%, #0f2838); /* 没设背景图时的渐变底色换成深色 */
+    --hero-veil: rgba(13, 17, 23, 0.72); /* 改盖一层深色的"纱"，让背景图变暗 */
+    --badge-bg: rgba(255, 255, 255, 0.06);
+    --badge-border: rgba(255, 255, 255, 0.22);
+    color-scheme: dark;
+}
+
+/* ------------------------------------------------------------
+   第二部分：主题切换的平滑过渡
+   transition（过渡）：当某个属性的值变化时，不瞬间跳变，
+   而是在指定的时间里从旧值渐变到新值。
+
+   三个选择器的含义：
+       *          所有元素
+       *::before  所有元素的 ::before 伪元素
+       *::after   所有元素的 ::after 伪元素
+   （伪元素是用 CSS 画出来的"装饰"，HTML 里并没有对应的标签，但它们也有颜色。）
+
+   为什么作用于所有元素：过渡必须写在"颜色发生变化的那个元素"上才生效，
+   而颜色分布在 body、header、列表项……各处，逐个列既麻烦又容易漏。
+
+   为什么只写三种颜色属性，而不用 transition: all：
+       all 会让宽高、内外边距等布局属性也变成动画，hover 时元素会拖沓地移动。
+
+   语法：属性名 时长 缓动函数。ease = 先快后慢，是最常用的缓动效果。
+   ------------------------------------------------------------ */
+*,
+*::before,
+*::after {
+    transition:
+        background-color 0.3s ease,
+        color 0.3s ease,
+        border-color 0.3s ease;
+}
+
+/* 访客在系统里开启了"减少动态效果"（比如容易晕动的人）：
+   这时取消上面设置的过渡，主题直接切换。 */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        transition: none;
+    }
+}
+
+/* ------------------------------------------------------------
+   第三部分：整体布局
+   ------------------------------------------------------------ */
+/* 盒模型：页面里每个元素都是一个矩形盒子，从里到外依次是
+   内容 → padding（内边距）→ border（边框）→ margin（外边距）。
+   box-sizing: border-box 让"宽度"把 padding 和 border 也算进去，
+   这样设置宽度更直观，不会因为加了内边距把元素撑大。 */
+* {
+    box-sizing: border-box;
+}
+
+/* body 是页面的主体，所有可见内容都在它里面 */
+body {
+    /* 最宽 42rem，避免一行文字太长不好读。
+       首页是例外：第一屏要铺满窗口，第九部分会取消这个限宽 */
+    max-width: var(--measure);
+    margin: 0 auto; /* 外边距：上下 0，左右 auto（自动分配）→ 水平居中 */
+    padding: 2rem 1.25rem 4rem; /* 内边距：上 2rem，左右 1.25rem，下 4rem */
+    background: var(--bg); /* 背景色，取变量 --bg 的值 */
+    color: var(--text); /* 默认文字颜色 */
+    font-family: var(--font-sans); /* 字体 */
+    font-size: 1.05rem; /* 基础字号，比默认稍大一点 */
+    line-height: 1.75; /* 行高 = 1.75 倍字号。中文需要较大的行距才不挤 */
+}
+
+/* ------------------------------------------------------------
+   第四部分：页眉（每页顶部：站名 + 主题按钮）
+   首页上页眉是"浮"在第一屏上面的，那几条规则写在第九部分。
+   ------------------------------------------------------------ */
+header {
+    /* 弹性布局（Flexbox）：让 header 的子元素在一行里排列和对齐 */
+    display: flex;
+    justify-content: space-between; /* 子元素两端对齐 → 站名靠左、按钮靠右 */
+    align-items: center; /* 垂直方向居中对齐 */
+    margin-bottom: 2.5rem; /* 与下方内容留出间距 */
+    padding-bottom: 1rem; /* 让下面的分隔线离文字远一点 */
+    border-bottom: 1px solid var(--border); /* 底部一条 1px 的分隔线 */
+    font-size: 1.35rem; /* 页眉字号，站名会继承它 */
+}
+
+/* "header a" 是"后代选择器"：选中 header 里面的所有 <a>，也就是站名链接 */
+header a {
+    color: var(--text); /* 站名用正文色，不像普通链接那样用强调色 */
+    font-weight: 700; /* 字重：400 是常规，700 是粗体 */
+    text-decoration: none; /* 去掉链接默认的下划线 */
+}
+
+/* #theme-toggle 是"id 选择器"：选中 id="theme-toggle" 的那个按钮 */
+#theme-toggle {
+    padding: 0.25rem 0.6rem; /* 内边距：上下 0.25rem，左右 0.6rem */
+    border: 1px solid var(--border); /* 1px 边框 */
+    border-radius: 6px; /* 圆角 */
+    background: none; /* 去掉按钮默认的灰色背景 */
+    color: var(--text); /* 按钮里符号的颜色 */
+    font-size: 1.1rem;
+    line-height: 1; /* 行高为 1 倍，符号上下不留多余空隙 */
+    cursor: pointer; /* 鼠标悬停时显示手形 */
+}
+
+/* :hover 是"伪类"：鼠标悬停在元素上时应用 */
+#theme-toggle:hover {
+    border-color: var(--accent); /* 悬停时边框变成强调色 */
+}
+
+/* ------------------------------------------------------------
+   第五部分：链接（全站通用）
+   ------------------------------------------------------------ */
+a {
+    color: var(--accent);
+    text-decoration: none;
+}
+
+a:hover {
+    text-decoration: underline; /* 悬停时出现下划线 */
+}
+
+/* :focus-visible 选中"用键盘 Tab 键聚焦到"的元素。
+   鼠标点击不会触发，只有键盘操作才显示焦点框——这是无障碍的需要。 */
+:focus-visible {
+    outline: 2px solid var(--accent); /* 轮廓线：2px 粗，强调色 */
+    outline-offset: 2px; /* 轮廓线与元素边缘的距离 */
+}
+
+/* ------------------------------------------------------------
+   第六部分：首页的文章列表（由 build.mjs 的 renderList 生成）
+   结构：
+       <ul class="post-list">
+           <li><a href="/posts/hello/">标题</a> <time>日期</time></li>
+       </ul>
+   首页上，这个列表的外面还包着一层 <section class="posts" id="posts">（见第九部分）。
+   ------------------------------------------------------------ */
+/* .post-list 是"类选择器"：选中 class="post-list" 的元素 */
+.post-list {
+    list-style: none; /* 去掉列表前面的圆点 */
+    margin: 0;
+    padding: 0;
+}
+
+/* .post-list li：类选择器 + 后代选择器，选中列表里的每一项 */
+.post-list li {
+    padding: 0.75rem 0; /* 每项上下留白 */
+    border-bottom: 1px solid var(--border); /* 项与项之间的分隔线 */
+}
+
+/* :last-child 伪类：选中同级里的最后一个 → 最后一项不要分隔线 */
+.post-list li:last-child {
+    border-bottom: none;
+}
+
+.post-list a {
+    font-size: 1.1rem; /* 文章标题稍大 */
+    font-weight: 600;
+}
+
+.post-list time {
+    display: block; /* 块级显示 → 日期独占一行（默认 inline 不换行） */
+    margin-top: 0.15rem;
+    color: var(--muted); /* 日期用次要色，弱化 */
+    font-size: 0.85rem;
+}
+
+/* ------------------------------------------------------------
+   第七部分：文章正文排版
+   都带 main 前缀：只影响 <main> 里的内容（文章正文），
+   不会波及页眉等其他地方的同类标签。
+   ------------------------------------------------------------ */
+main h1 {
+    margin: 0 0 1.5rem; /* 外边距：上 0，左右 0，下 1.5rem */
+    font-size: 2rem; /* 文章标题 32px */
+    line-height: 1.3; /* 标题字号大，行高要小一些才紧凑 */
+}
+
+main h2 {
+    margin: 2.5rem 0 1rem; /* 上方留大间距，与上一节隔开 */
+    font-size: 1.5rem;
+}
+
+main h3 {
+    margin: 2rem 0 0.75rem;
+    font-size: 1.2rem;
+}
+
+main p {
+    margin: 0 0 1.25rem; /* 段落之间用下边距隔开 */
+}
+
+/* 逗号分隔 = 两个选择器共用同一组样式（无序列表、有序列表） */
+main ul,
+main ol {
+    margin: 0 0 1.25rem;
+    padding-left: 1.5rem; /* 左侧留空给项目符号 / 编号 */
+}
+
+main li {
+    margin: 0.25rem 0;
+}
+
+/* 引用块：Markdown 里以 > 开头的行 */
+main blockquote {
+    margin: 1.5rem 0;
+    padding: 0.25rem 1rem;
+    border-left: 4px solid var(--border); /* 左侧的竖线 */
+    color: var(--muted);
+}
+
+main img {
+    max-width: 100%; /* 图片最宽不超过正文宽度 */
+    height: auto; /* 高度按比例自动计算，不会变形 */
+    border-radius: 6px; /* 轻微圆角 */
+}
+
+/* 分隔线：Markdown 里单独一行的 --- */
+main hr {
+    margin: 2.5rem 0;
+    border: none; /* 去掉浏览器默认的立体样式 */
+    border-top: 1px solid var(--border); /* 只留顶部一条细线 */
+}
+
+/* ------------------------------------------------------------
+   第八部分：代码
+       <code>   行内代码：Markdown 里用单个反引号包起来的 `code`
+       <pre>    代码块：Markdown 里用三个反引号包起来的部分
+                代码块内部也会包含一个 <code>
+   ------------------------------------------------------------ */
+main code {
+    padding: 0.15em 0.4em; /* em：相对于当前字号 */
+    border-radius: 4px;
+    background: var(--code-bg); /* 淡色底，和正文区分开 */
+    font-family: var(--font-mono);
+    font-size: 0.9em; /* 比正文稍小 */
+}
+
+main pre {
+    padding: 1rem 1.25rem;
+    border-radius: 8px;
+    background: var(--code-bg);
+    overflow-x: auto; /* 代码太长时出现横向滚动条，而不是撑破页面 */
+    line-height: 1.6;
+}
+
+/* "main pre code" 同时满足三层嵌套 → 优先级比上面的 "main code" 高。
+   代码块已经有背景了，把里面 <code> 的底色和内边距去掉，避免双层背景。 */
+main pre code {
+    padding: 0;
+    background: none;
+    font-size: 0.875rem;
+}
+
+/* ------------------------------------------------------------
+   第九部分：首页第一屏（由 build.mjs 的 renderProfile 生成）
+   访客打开网站最先看到的一屏，要占满整个浏览器窗口：
+   铺满窗口的背景图，中间是"弹出来"的头像，和一个终端（shell）样式的
+   玻璃窗口，里面用几行"命令行"做自我介绍。文章列表在它的下面。
+
+   结构（缩进表示嵌套）：
+       <section class="hero" style="--hero-image: url('/bg.jpg')">
+        │                                            整个第一屏；背景图通过变量 --hero-image 传进来
+        ├── <div class="hero-inner">                 中间的内容，把头像和终端左右排开
+        │   ├── <img class="avatar" …>                 头像
+        │   └── <div class="terminal">                 终端窗口
+        │       ├── <div class="terminal-bar">           标题栏
+        │       │   ├── <span class="dot dot-red"></span>    三个小圆点（红、黄、绿）
+        │       │   ├── <span class="dot dot-yellow"></span>
+        │       │   ├── <span class="dot dot-green"></span>
+        │       │   └── <span class="terminal-title">…</span>  右侧的标题
+        │       └── <div class="terminal-body">          窗口里的内容，一行一行
+        │           ├── <p class="terminal-path">…</p>       当前所在的"文件夹"
+        │           ├── <p class="terminal-prompt">…</p>     提示符 + 打出来的命令 + 光标
+        │           ├── <div class="terminal-output">        自我介绍（profile.md 的正文）
+        │           └── <div class="badges">                链接按钮，比如 GitHub
+        │               └── <a class="badge" href="…">…</a>
+        └── <a class="scroll-hint" href="#posts">…</a>    屏幕底部的"往下看文章"提示
+       <section class="posts" id="posts">              第一屏下面：文章列表（第六部分）
+   ------------------------------------------------------------ */
+
+/* ---------- 9.1 只在首页生效的页面骨架 ---------- */
+/* 首页和其他页面不同：第一屏要铺满整个窗口，不能被 body 的 42rem 限宽框住。
+   "body:has(.hero)" 读作"选中里面含有 .hero 元素的 body"。
+   :has() 括号里写一个条件，元素里面满足这个条件时它才会被选中。
+   只有首页才有 .hero，所以下面三条规则都只在首页生效，其他页面保持原样。
+   （很旧的浏览器不认识 :has()，会忽略这三条：那时首页退回和其他页面一样的窄栏排版，
+     内容仍然完整，只是第一屏不再铺满窗口。） */
+body:has(.hero) {
+    max-width: none; /* 取消第三部分设置的 42rem 限宽 */
+    padding: 0; /* 取消内边距，让第一屏从窗口的最边缘铺起 */
+}
+
+/* 页眉原本在文档流里、占着顶部一行（第四部分）。首页上把它改成"绝对定位"：
+   脱离文档流、浮在第一屏上面，不再把第一屏往下挤。 */
+body:has(.hero) > header {
+    position: absolute; /* 绝对定位：按下面 top / left / right 摆放，不再占据原来那一行 */
+    top: 1.6rem; /* 距离页面顶部 1.6rem */
+    left: 0;
+    right: 0; /* 左右都撑到边，再配合下面的限宽和居中 */
+    max-width: var(--measure); /* 宽度和正文一样是 42rem */
+    margin: 0 auto; /* 左右 auto（自动分配）→ 水平居中。绝对定位时必须写这句才会居中 */
+    padding: 0 1.25rem; /* 左右留白和正文一致 → 站名对齐下面文章列表的左边缘 */
+    border-bottom: none; /* 浮在背景图上，不需要分隔线 */
+    /* 层级：第一屏（.hero）在 HTML 里排在页眉后面、而且是"定位元素"，
+       默认会盖在页眉上面。给页眉一个更大的 z-index，把它提到最上层 */
+    z-index: 1;
+}
+
+/* 第一屏下面的文章列表区域：body 的限宽和留白被上面取消了，所以这里自己设回来 */
+body:has(.hero) .posts {
+    max-width: var(--measure);
+    margin: 0 auto;
+    padding: 2.5rem 1.25rem 4rem;
+}
+
+/* 点"往下看文章"时平滑滚动到文章列表，而不是一下子跳过去。
+   scroll-behavior 设置的是"程序触发的滚动"（点锚点链接、按 End 键），
+   滚轮和键盘方向键的滚动不受影响。 */
+html {
+    scroll-behavior: smooth;
+}
+
+/* ---------- 9.2 第一屏的背景 ---------- */
+.hero {
+    --avatar-size: 13rem; /* 头像的直径。想改头像大小，只改这一个数 */
+    position: relative; /* 给下面 .scroll-hint 的绝对定位当"参照物" */
+    display: grid; /* 网格布局，配合下一行把内容放到正中间 */
+    place-items: center; /* 内容在水平、垂直两个方向都居中 */
+    /* 最小高度 = 整个视口（浏览器窗口里能看到页面的那部分）的高度。
+       写两行是因为单位有新旧两种：浏览器不认识 svh 就会忽略第二行，用第一行的 vh。 */
+    min-height: 100vh;
+    min-height: 100svh; /* svh = 小视口高度。手机地址栏收起 / 展开会改变高度，svh 保证内容不被挡住 */
+    /* 内边距：上下留得多一些，避免内容压到浮在上面的页眉和底部的提示 */
+    padding: 6rem 1.5rem 5.5rem;
+    /* 背景可以叠好几层，先写的在上面。这里叠三层：
+         第 1 层  "纱"——一种半透明的纯色，盖在图片上让它变淡，文字才看得清。
+                 想让背景图更清楚，把第一部分的 --hero-veil 调淡（最后的数字调小）。
+                 （写成"从某颜色渐变到同一个颜色"，是因为背景的每一层必须是"图片"，
+                   纯色不能直接当一层用，这样写就得到了一块纯色。）
+         第 2 层  背景图。值来自变量 --hero-image，由 build.mjs 根据 profile.md 里
+                 的 background 写在 <section class="hero"> 的 style 属性里。
+                 var(A, B) 的意思是"取 A 的值，A 没定义时用 B"；没设背景图时这一层是 none（空）。
+         第 3 层  兜底的渐变色：没设背景图时，第一屏就铺它。 */
+    background-image:
+        linear-gradient(var(--hero-veil), var(--hero-veil)),
+        var(--hero-image, none),
+        var(--hero-fallback);
+    background-position: center; /* 图片从中间开始画（配合下面的 cover，裁掉的只是四周） */
+    background-size: cover; /* 等比放大到铺满整个元素（不变形，可能裁掉一点边缘） */
+    background-repeat: no-repeat; /* 不平铺 */
+}
+
+/* ---------- 9.3 中间的内容：头像 + 终端窗口，左右排开 ---------- */
+.hero-inner {
+    display: flex; /* 弹性布局：子元素排在同一行 */
+    align-items: center; /* 垂直方向居中对齐 */
+    justify-content: center; /* 水平方向居中 */
+    /* 头像和终端之间的间距。clamp(最小值, 首选值, 最大值)：窗口越宽首选值越大，
+       但不会超出最小 / 最大值。vw = 视口宽度的 1%。 */
+    gap: clamp(1.5rem, 4vw, 3rem);
+    width: 100%;
+    max-width: 50rem; /* 整体最宽 50rem（800px），和参考效果的比例接近 */
+}
+
+/* 头像 */
+.avatar {
+    flex-shrink: 0; /* 空间不够时也不被挤窄，避免变椭圆 */
+    width: var(--avatar-size);
+    height: var(--avatar-size); /* 宽高相等 + 下面的 50% 圆角 = 正圆 */
+    border: 0.35rem solid var(--avatar-ring); /* 外面那一圈白边 */
+    border-radius: 50%;
+    /* 让图片"裁剪填满"上面的圆框并保持比例不变形。
+       即使照片不是正方形，也只会裁掉边缘，不会被压扁 */
+    object-fit: cover;
+    box-shadow: var(--term-shadow);
+    /* 进场动画：从头像"弹出来"。语法：动画名 时长 缓动函数 延迟 填充模式。
+       填充模式 backwards：动画开始前先显示第一帧（缩放到 0，看不见）；
+       动画结束后不再干预，元素回到正常的样式。 */
+    animation: pop 0.7s cubic-bezier(0.3, 1.2, 0.5, 1) backwards;
+    transition: transform 0.25s ease; /* 下面 :hover 的放大，平滑过渡 */
+}
+
+/* 鼠标放到头像上：轻轻放大、歪一点，像在打招呼 */
+.avatar:hover {
+    transform: scale(1.06) rotate(-4deg);
+}
+
+/* ---------- 9.4 终端窗口 ---------- */
+.terminal {
+    /* flex 是 flex-grow、flex-shrink、flex-basis 三个属性的简写：
+         0      空间再多也不变宽
+         1      空不够时允许变窄
+         34rem  理想宽度 544px */
+    flex: 0 1 34rem;
+    min-width: 0; /* 允许比内容还窄（否则长句子会把窗口撑出屏幕） */
+    /* 边框设成透明的，颜色交给下面的背景来画 → 得到一圈"渐变色描边" */
+    border: 2px solid transparent;
+    border-radius: 1rem;
+    /* 一个元素的背景可以叠好几层，先写的在上面。这里叠两层：
+         第 1 层  玻璃色（半透明的深蓝灰），padding-box = 只铺"边框以内"的区域
+         第 2 层  渐变色（粉 → 紫 → 蓝），border-box = 连边框一起铺
+       效果：
+         · 边框那 2px 是透明的，只被第 2 层铺到 → 露出一圈渐变色描边
+         · 中间是"玻璃色盖在渐变色上"，透出淡淡的渐变 → 这就是窗口的底色
+       （两层都写成 linear-gradient(某颜色, 同一个颜色)，是因为背景的每一层必须是"图片"，
+        纯色不能直接当一层用；从一种颜色渐变到它自己，得到的就是一块纯色。）
+       窗口的颜色只由第一部分的 --hero-glass 和 --hero-border 决定，和背景图无关，
+       所以里面的文字在任何背景下都一样清楚。 */
+    background:
+        linear-gradient(var(--hero-glass), var(--hero-glass)) padding-box,
+        var(--hero-border) border-box;
+    box-shadow: var(--term-shadow);
+    overflow: hidden; /* 超出窗口的内容裁掉，内容不会盖住圆角 */
+    /* 进场动画：从下往上浮起来，比头像晚 0.2 秒 */
+    animation: rise 0.7s 0.2s ease-out backwards;
+    /* 窗口里所有文字的默认颜色。因为窗口永远是深色，这里的文字永远用浅色，
+       不随亮 / 暗主题变化 */
+    color: var(--hero-text);
+}
+
+/* 标题栏 */
+.terminal-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem; /* 三个小圆点之间的间距 */
+    padding: 0.75rem 1.1rem 0.1rem;
+}
+
+/* 三个小圆点（装饰，模仿 macOS 窗口左上角的红黄绿按钮） */
+.dot {
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 50%;
+}
+
+.dot-red {
+    background: var(--dot-red);
+}
+
+.dot-yellow {
+    background: var(--dot-yellow);
+}
+
+.dot-green {
+    background: var(--dot-green);
+}
+
+/* 标题栏右侧的文件名 */
+.terminal-title {
+    margin-left: auto; /* 左外边距 auto：吃掉剩余空间 → 把自己推到最右边 */
+    font-family: var(--font-mono); /* 等宽字体（第一部分定义的字体栈，下同） */
+    font-size: 0.8rem;
+    color: var(--hero-muted);
+}
+
+/* ---------- 9.5 窗口里的内容 ---------- */
+.terminal-body {
+    padding: 0.5rem 1.35rem 1.3rem;
+    font-family: var(--font-mono); /* 命令行都用等宽字体（中文会自动回退到中文字体） */
+    font-size: 1rem;
+    line-height: 1.8;
+}
+
+/* 第一行：当前所在的"文件夹" */
+.terminal-path {
+    margin: 0; /* 去掉 "main p" 设置的段落下边距，行距统一由 line-height 控制 */
+    font-size: 0.85rem; /* 比下面几行小一号，表示"这只是个路径" */
+    color: var(--hero-muted);
+}
+
+/* 第二行：提示符 + 命令 + 光标 */
+.terminal-prompt {
+    margin: 0;
+}
+
+/* 提示符里的"用户名@主机名"部分，用强调色 */
+.prompt-user {
+    color: var(--term-accent);
+    font-weight: 700;
+}
+
+/* 提示符里的 ":~$" 部分，用次要色 */
+.prompt-sym {
+    color: var(--hero-muted);
+}
+
+/* 正在"打"的命令。打字效果完全用 CSS 实现：
+   文字一直都在，只是盒子一开始宽度为 0（被 overflow: hidden 藏起来），
+   然后宽度一格一格变大，每变大一格就多露出一个字符。 */
+.typed {
+    /* 命令一共几个字符（cat profile.md 是 14 个）。命令的文字写在 build.mjs 的 renderProfile 里，
+       如果改了命令，这里的数字要跟着改成新的字符数 */
+    --n: 14;
+    display: inline-block; /* 行内块级盒子：能设置宽度（普通的行内元素不行），又不会独占一行 */
+    overflow: hidden; /* 超出当前宽度的字符先藏起来 */
+    white-space: nowrap; /* 不换行（否则藏着的字符会跑到第二行露出来） */
+    vertical-align: bottom; /* 和同一行其他文字的底边对齐 */
+    width: calc(var(--n) * 1ch); /* 最终宽度 = n 个字符宽。ch 是等宽字体里一个字符的宽度 */
+    /* steps(n, end)：把动画分成 n 步"跳"着完成，每步正好多露出一个字符，像一下一下敲键盘 */
+    animation: typing 0.9s steps(var(--n), end) 1.05s backwards;
+}
+
+/* 命令后面的光标：一个小竖块，一闪一闪 */
+.cursor {
+    display: inline-block;
+    width: 0.55em;
+    height: 1.1em;
+    margin-left: 0.15em;
+    vertical-align: -0.18em; /* 往下沉一点，和文字的底边对齐 */
+    background: var(--term-accent);
+    animation: blink 1.1s step-end infinite;
+}
+
+/* 窗口里的内容一行接一行出现（上面的 .terminal-prompt 也是其中一行）。
+   :nth-child(k) 选中"父元素里的第 k 个子元素"。
+   每行的 animation-delay 依次推迟：等命令"打完"（约 1.05s + 0.9s）之后，介绍才出现。 */
+.terminal-body > * {
+    animation: fade-up 0.45s ease-out backwards;
+}
+
+.terminal-body > :nth-child(1) {
+    animation-delay: 0.6s;
+}
+
+.terminal-body > :nth-child(2) {
+    animation-delay: 0.75s;
+}
+
+.terminal-body > :nth-child(3) {
+    animation-delay: 2s;
+}
+
+/* :nth-child(n + 4)：第 4 个及之后的全部子元素 */
+.terminal-body > :nth-child(n + 4) {
+    animation-delay: 2.2s;
+}
+
+/* 自我介绍（profile.md 的正文）：这是给人读的话，改回正文的字体 */
+.terminal-output {
+    margin-top: 0.9rem;
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.7;
+}
+
+/* 问候语。比第七部分的 "main h1" 多了类名前缀，优先级更高 → 这里的设置生效 */
+.terminal-output h1 {
+    margin: 0 0 0.3rem;
+    font-size: 1.4rem;
+    line-height: 1.4;
+}
+
+.terminal-output p {
+    margin: 0 0 0.35rem;
+}
+
+.terminal-output p:last-child {
+    margin-bottom: 0; /* 最后一段不留底部空隙 */
+}
+
+/* 窗口是深色的，所以里面的链接不能用第五部分的 --accent（亮色主题下是深紫色，
+   在深色玻璃上看不清），统一改成终端的强调色 */
+.terminal a {
+    color: var(--term-accent);
+}
+
+/* 键盘聚焦时的焦点框（第五部分）同理，也换成在深色上看得清的颜色 */
+.terminal :focus-visible {
+    outline-color: var(--term-accent);
+}
+
+/* ---------- 9.6 链接按钮（GitHub 等） ---------- */
+.badges {
+    display: flex;
+    flex-wrap: wrap; /* 空间不够时换行，不会溢出窗口 */
+    gap: 0.6rem; /* 按钮之间的间距 */
+    margin-top: 1rem;
+}
+
+/* 一个按钮 */
+.badge {
+    display: inline-flex; /* 把"图标"和"文字"当成两个子元素来排列 */
+    align-items: center; /* 图标和文字垂直对齐 */
+    gap: 0.45rem; /* 图标和文字之间的间距 */
+    padding: 0.28rem 0.95rem;
+    border: 1px solid var(--badge-border);
+    border-radius: 999px; /* 够大的值 → 两端是半圆，变成"药丸"形状 */
+    background: var(--badge-bg);
+    font-family: var(--font-sans);
+    font-size: 0.9rem;
+    font-weight: 600;
+    white-space: nowrap; /* "GitHub" 不被拆成两行 */
+    transition:
+        transform 0.2s ease,
+        border-color 0.2s ease,
+        background-color 0.2s ease;
+}
+
+/* 按钮里的文字用窗口的浅色，不随主题变。
+   注意选择器写的是 ".terminal .badge"（两个类名），而不是只写 ".badge"：
+   上面 ".terminal a" 的优先级是"一个类名 + 一个标签名"，比单个 ".badge" 高，
+   会把按钮染成强调色；多写一个类名，这条的优先级就反超了。 */
+.terminal .badge {
+    color: var(--hero-text);
+}
+
+/* 按钮里的章鱼猫图标。它是直接写在网页里的 <svg>
+   （build.mjs 从 src/github.svg 读进来，嵌在按钮里） */
+.badge svg {
+    width: 1.15em; /* em 相对于按钮自己的字号 */
+    height: 1.15em;
+    fill: currentColor; /* "当前文字颜色"→ 图标和文字永远同色 */
+}
+
+/* 鼠标悬停：不要下划线（第五部分给所有链接加了），改成边框变色 + 轻轻上浮 */
+.badge:hover {
+    text-decoration: none;
+    border-color: var(--term-accent);
+    transform: translateY(-2px);
+}
+
+/* ---------- 9.7 屏幕底部的"往下看文章" ---------- */
+.scroll-hint {
+    position: absolute; /* 相对于 .hero 定位（它上面写了 position: relative） */
+    left: 50%; /* 先把左边缘放到第一屏的水平中点 */
+    bottom: 1.4rem;
+    translate: -50% 0; /* 再往左移动自身宽度的一半 → 正好居中（垂直方向不动） */
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.3rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--bg); /* 和页面背景同色的小药丸，浮在背景图上 */
+    color: var(--text); /* 文字用正文色，随亮 / 暗主题切换 */
+    font-size: 0.85rem;
+    white-space: nowrap;
+    animation: fade-up 0.5s 2.5s ease-out backwards; /* 等上面的内容都出来后再出现 */
+}
+
+/* 提示里的下箭头，轻轻地一蹦一蹦，提醒可以往下滚 */
+.scroll-hint .arrow {
+    display: inline-block;
+    animation: nudge 1.6s 3s ease-in-out infinite;
+}
+
+/* ---------- 9.8 动画的关键帧 ---------- */
+/* @keyframes 定义"动画的每一帧"。只写出发生变化的属性，没写的帧沿用元素正常的样式。 */
+@keyframes pop {
+    /* 第一帧：缩小到 0（完全看不见） */
+    from {
+        transform: scale(0);
+        opacity: 0;
+    }
+    /* 70%：先稍微放大过头一点 */
+    70% {
+        transform: scale(1.1);
+        opacity: 1;
+    }
+    /* 最后一帧：回到正常大小。这一帧不写也一样（会回到正常样式），写出来更好读 */
+    to {
+        transform: scale(1);
+    }
+}
+
+/* 从下方 1.5rem 处浮上来，同时从透明变成不透明 */
+@keyframes rise {
+    from {
+        transform: translateY(1.5rem);
+        opacity: 0;
+    }
+}
+
+/* 每一行文字：向上浮 0.5rem + 淡入 */
+@keyframes fade-up {
+    from {
+        transform: translateY(0.5rem);
+        opacity: 0;
+    }
+}
+
+/* 打字：宽度从 0 变到正常宽度（上面设的 n 个字符宽）。配合上面的 steps(n, end) 就是一格一格变 */
+@keyframes typing {
+    from {
+        width: 0;
+    }
+}
+
+/* 光标闪烁：前一半时间不透明，后一半时间完全透明 */
+@keyframes blink {
+    0%,
+    49% {
+        opacity: 1;
+    }
+    50%,
+    100% {
+        opacity: 0;
+    }
+}
+
+/* 下箭头往下蹦 0.2rem 再回来 */
+@keyframes nudge {
+    0%,
+    100% {
+        transform: translateY(0);
+    }
+    50% {
+        transform: translateY(0.2rem);
+    }
+}
+
+/* ---------- 9.9 访客在系统里开启了"减少动态效果" ---------- */
+/* 第二部分已经取消了颜色过渡。这里把第一屏的进场动画也全部关掉：
+   animation: none 之后元素直接以"正常的样式"显示——头像、终端、全部文字一开始就在，
+   命令不打字、光标不闪。内容一点不少，只是不动了。 */
+@media (prefers-reduced-motion: reduce) {
+    html {
+        scroll-behavior: auto; /* 直接跳到文章列表，不做平滑滚动 */
+    }
+
+    .avatar,
+    .terminal,
+    .terminal-body > *,
+    .typed,
+    .cursor,
+    .scroll-hint,
+    .scroll-hint .arrow {
+        animation: none;
+    }
+}
+
+/* ---------- 9.10 窄屏（手机）---------- */
+/* 头像和终端并排放不下，改成上下排列：头像在上、终端在下 */
+@media (max-width: 760px) {
+    .hero {
+        --avatar-size: 8.5rem; /* 头像缩小一点 */
+        padding: 5.5rem 1rem; /* 左右留白减少 */
+    }
+
+    .hero-inner {
+        flex-direction: column; /* 竖向排列 */
+        gap: 1.5rem;
+    }
+
+    .terminal {
+        flex: none; /* 取消上面的"理想宽度 34rem"，改由下一行决定 */
+        width: 100%; /* 和屏幕一样宽（减去 .hero 的左右内边距） */
+    }
+
+    .terminal-body {
+        padding: 0.4rem 1.1rem 1.2rem;
+    }
+
+    .terminal-output h1 {
+        font-size: 1.25rem; /* 窄屏上标题小一点，避免频繁换行 */
+    }
+}
+
+/* 很窄的屏幕（320px 左右的老款 / 小屏手机）：再收紧一点，免得一句话的最后几个字被挤到下一行 */
+@media (max-width: 360px) {
+    .terminal-body {
+        padding: 0.4rem 0.9rem 1.1rem;
+    }
+
+    .terminal-output {
+        font-size: 0.95rem;
+    }
+}

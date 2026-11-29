@@ -1,99 +1,391 @@
+// ============================================================
+// build.mjs —— 这个博客的"构建脚本"
+//
+// 它只做一件事：把 src/ 里的"源文件"（人写的）转换成 dist/ 里的
+// "纯静态网页"（给浏览器看的，可以直接放到任何服务器上）。
+//
+//   源文件              产物
+//   src/posts/xxx.md  ──▶  dist/posts/xxx/index.html   每篇文章一页（网址 /posts/xxx/）
+//   src/pages/xxx.md  ──▶  dist/xxx/index.html          每个独立页面一页（网址 /xxx/）
+//   src/profile.md    ──▶  dist/index.html 的第一屏          首页：背景图 + 头像 + 终端窗口里的自我介绍
+//                     ──▶  dist/index.html                   首页（第一屏的下面是文章列表）
+//   src/layout.html   ──▶  （上面每一个页面都套用这个模板）
+//   src/github.svg    ──▶  （嵌进首页终端窗口里的 GitHub 按钮，当作章鱼猫图标）
+//   src/static/*      ──▶  dist/*                       原样复制（css/js/favicon/头像/背景图）
+//
+// 运行方式：在项目根目录执行  npm run build   （等价于 node build.mjs）
+//
+// 关于 .mjs 后缀：表示这个文件采用 ES Module 规范，所以能用下面的
+// import 语法。普通 .js 文件默认是另一套规范（CommonJS，用 require）。
+// ============================================================
+
+// ---------- 1. 引入要用的工具 ----------
+// import ... from ... ：从别的模块里把函数拿过来用。
+// 花括号里的写法叫"具名导入"：只拿列出来的这几个，名字必须和对方导出的一致。
+
+// "node:fs" 是 Node.js 内置的文件系统模块（fs = file system）。
+// 这里用的全是"同步版本"（名字都以 Sync 结尾）：执行到这一行时等它做完
+// 才往下走。构建脚本从头到尾只跑一次，不需要同时处理很多请求，
+// 所以同步写法最容易读，也完全够用。
 import {
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-  mkdirSync,
-  rmSync,
-  cpSync,
+  readdirSync, // 读取一个文件夹，返回里面所有文件名组成的数组
+  readFileSync, // 读取一个文件的全部内容
+  writeFileSync, // 把一段内容写入文件（文件不存在就创建，存在就覆盖）
+  mkdirSync, // 新建文件夹
+  rmSync, // 删除文件或文件夹（rm = remove）
+  cpSync, // 复制文件或文件夹（cp = copy）
+  existsSync, // 判断某个文件或文件夹是否存在（exist = 存在）
 } from "node:fs";
+// "node:path" 是处理"文件路径"的内置模块。拼路径不要手动用字符串相加
+// （"src" + "/" + "posts"），交给它处理更安全：
+//   join(a, b)       把几段拼成一个路径        join("src", "posts") → "src/posts"
+//   basename(p, ext) 取路径最后一段并去掉后缀  basename("a/hello.md", ".md") → "hello"
 import { join, basename } from "node:path";
+// 第三方库：把 Markdown 文本转换成 HTML。这是项目唯一的依赖，
+// 在 package.json 的 dependencies 里声明，用 npm install 装到 node_modules/。
 import { marked } from "marked";
 
-const SRC = "src";
-const DIST = "dist";
+// ---------- 2. 固定路径 ----------
+// const 声明"常量"，赋值后不能再改。路径只在这一处定义，想改名只改这里。
+const SRC = "src"; // 源文件目录（人写的）
+const DIST = "dist"; // 输出目录（构建产物，distributable 的缩写）
 
-// ---------- 主流程 ----------
+// ---------- 3. 主流程（从这里往下按顺序读） ----------
+// 下面用到的 loadPosts、writePage、render 等函数定义在文件后半部分。
+// 先调用、后定义是合法的，因为 JS 有"函数声明提升"：用 function 关键字
+// 声明的函数，在代码开始执行前就已经登记好了。
 
+// 读取页面模板全文。"utf8" 表示按 UTF-8 编码读成字符串（否则是二进制数据）。
+// 模板里有 {{title}}、{{content}} 两个占位符，稍后会被替换成真实内容。
 const layout = readFileSync(join(SRC, "layout.html"), "utf8");
 
-rmSync(DIST, { recursive: true, force: true }); // 先清掉上次的产物
+// 读取 GitHub 的章鱼猫图标。SVG 是一种"用文字描述图形"的图片格式，
+// 所以图标文件能像文本一样读进来，再由 renderProfile 原样嵌进首页
+// 终端窗口里的 GitHub 按钮里（文件内容是一长串轮廓数据，不用读懂；想换图标就整个换掉文件）。
+// 直接嵌进 HTML、而不是用 <img src="…"> 引用的好处：
+// 图标会自动跟随它所在位置的文字颜色（CSS 里用 fill: currentColor 实现）。
+// 末尾的 trim() 去掉文件最后多余的换行。
+const githubIcon = readFileSync(join(SRC, "github.svg"), "utf8").trim();
+
+// 先把上一次的产物整个删掉，保证 dist/ 里只有本次构建生成的东西。
+// 不然你删掉某篇文章后，它的旧页面会一直残留在 dist/ 里。
+//   recursive: true  连文件夹里的内容一起删
+//   force: true      文件夹不存在也不报错（比如第一次构建时）
+rmSync(DIST, { recursive: true, force: true });
+// 重新建一个空的 dist/。recursive: true 表示必要的上级文件夹也一起建。
 mkdirSync(DIST, { recursive: true });
 
+// 读取 src/posts/ 下的所有文章，得到一个数组。每个元素是一篇文章
+// （有 title、date、body、slug 字段），并且已按日期从新到旧排好序。
 const posts = loadPosts();
 
-// 每篇文章 → dist/posts/<slug>/index.html
+// 读取 src/pages/ 下的所有"独立页面"，得到一个数组。
+// 每个元素是一个页面（有 title、body、slug 字段）。
+const pages = loadPages();
+
+// 读取首页第一屏要用的个人信息（名字、头像、GitHub 网址、问候语、背景图、简要介绍）。
+const profile = loadProfile();
+
+// 第一步：为每一篇文章生成一个页面。
+// for (const x of 数组) ：依次取出数组里的每个元素，循环执行花括号里的代码。
 for (const post of posts) {
-  const html = render(layout, {
-    title: post.title,
-    content: marked.parse(post.body),
-  });
-  const dir = join(DIST, "posts", post.slug);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "index.html"), html);
+  // 输出到 dist/posts/<slug>/index.html，网址是 /posts/<slug>/。
+  // marked.parse(post.body) 负责把 Markdown 正文变成 HTML 片段。
+  writePage(join(DIST, "posts", post.slug), post.title, marked.parse(post.body));
 }
 
-// 首页 → dist/index.html
-writeFileSync(
-  join(DIST, "index.html"),
-  render(layout, {
-    title: "Xyanya's Blog",
-    content: renderList(posts),
-  }),
+// 第二步：为每一个独立页面生成一个页面。
+// 和文章唯一的区别是网址：独立页面不带 posts/ 这一层。
+// 比如 src/pages/about.md → dist/about/index.html → 网址 /about/
+for (const page of pages) {
+  writePage(join(DIST, page.slug), page.title, marked.parse(page.body));
+}
+
+// 第三步：生成首页 dist/index.html。
+// 首页用同一个模板，内容是两部分拼起来的：
+// 第一屏（背景 + 头像 + 终端窗口）+ 下面的文章列表。
+// 文章列表外面多包了一层 <section class="posts" id="posts">：
+//   class="posts"  给 CSS 用：在首页上单独设置这一块的宽度和留白（style.css 第九部分）
+//   id="posts"     第一屏底部"往下看文章"的提示链接指向 #posts，点了就滚动到这里
+// 最外层的反引号 ` ` 是模板字符串（下面 console.log 那里有说明）。
+writePage(
+  DIST, // 直接写进 dist/ 文件夹（即 dist/index.html）
+  "Xyanya's Blog", // 显示在浏览器标签页上的标题
+  `${renderProfile(profile)}
+<section class="posts" id="posts">
+${renderList(posts)}
+</section>`,
 );
 
-cpSync(join(SRC, "style.css"), join(DIST, "style.css"));
+// 把 src/static/ 里的所有文件原样复制到 dist/ 根目录
+// （样式、图标、脚本、头像这些不需要加工、直接能用的文件）。
+// 以后往 src/static/ 里加图片等新文件，不用再改这里。
+cpSync(join(SRC, "static"), DIST, { recursive: true });
 
-console.log(`构建完成：${posts.length} 篇文章 → ${DIST}/`);
+// 在终端打印一行结果。反引号 ` ` 包起来的字符串叫"模板字符串"，
+// 其中的 ${...} 会先求值再填进去。
+console.log(`构建完成：${posts.length} 篇文章、${pages.length} 个独立页面 → ${DIST}/`);
 
-// ---------- 工具函数 ----------
+// ---------- 4. 工具函数 ----------
 
-// 把文章原文拆成「元信息」和「正文」两部分
-function parsePost(raw, file) {
+// parseFrontMatter：把一个 Markdown 文件拆成"元信息"和"正文"。
+// 这是一个通用功能：文章（src/posts/*.md）、独立页面（src/pages/*.md）
+// 和个人信息（src/profile.md）都是这种格式，所以共用这一个函数。
+//
+// 文件格式：
+//   ---
+//   title: Hello, World      这部分叫 front matter（"前置信息"）
+//   date: 2026-11-29         每行一个"键: 值"
+//   ---
+//
+//   正文（Markdown）……       第二个 --- 之后的部分
+//
+// 参数：raw  = 文件的全部文本
+//       file = 文件名，仅用于报错时告诉你是哪个文件出了问题
+// 返回：{ title: "...", date: "...", body: "正文" }
+function parseFrontMatter(raw, file) {
+  // 用"正则表达式"把文本切成三段。正则写在两个 / 之间，逐段解释：
+  //   ^            从文本的最开头开始匹配
+  //   ---\n        第一行的 ---（\n 表示换行）
+  //   ([\s\S]*?)   第 1 组：任意内容，也包括换行；*? 表示"尽量少匹配"
+  //   \n---\n      结束的那行 ---
+  //   ([\s\S]*)$   第 2 组：后面的全部内容（正文）；$ 表示到文本末尾
+  // 小括号 () 会把匹配到的内容"捕获"出来。
+  // 匹配成功得到数组：match[1] 是元信息，match[2] 是正文；失败得到 null。
   const match = raw.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
+  // 没匹配到 = 文件开头没有 front matter。
+  // throw 会带着这条错误信息中断整个构建。原则：错误要在构建时就暴露，
+  // 不能等发布后才发现页面上写着 undefined。
+  // 这里必须用反引号，${file} 才会被替换成真实文件名。
   if (!match) {
-    throw new Error("文章开头缺少 front matter（--- 包起来的区块）");
+    throw new Error(`${file} 开头缺少 front matter（--- 包起来的区块）`);
   }
+  // 逐行解析元信息，结果存进一个空对象。
   const meta = {};
   for (const line of match[1].split("\n")) {
+    // 按冒号把这一行切开："title: Hello" → ["title", " Hello"]。
+    // 左边的 [key, ...rest] 是"解构赋值"：第一项给 key，
+    // 剩下的全部收进数组 rest。这样值里即使有冒号也不会被切断。
     const [key, ...rest] = line.split(":");
+    // trim() 去掉首尾的空格。效果：meta.title = "Hello"
     meta[key.trim()] = rest.join(":").trim();
   }
-  for (const key of ["title", "date"]) {
-    if (!meta[key]) {
-      throw new Error(`${file} 的 front matter 缺少 ${key}`);
-    }
-  }
+  // 返回一个新对象。开头的 ...meta 是"展开"：把 meta 里的全部字段
+  // 复制进来，再追加一个 body 字段。
   return { ...meta, body: match[2] };
 }
 
-// 读取 src/posts/ 下所有 .md 文件，文件名作为 slug（也就是 URL 的一部分）
-function loadPosts() {
-  const dir = join(SRC, "posts");
+// loadMarkdownDir：读取某个文件夹下所有的 .md 文件，整理成一个数组。
+// 文章和独立页面都要做这件事，只有"哪些字段必须填"不同，所以抽成一个
+// 共用的函数，免得同样的代码写两遍。
+//
+// 参数：dir      = 要读取的文件夹，比如 "src/posts"
+//       required = 必须填写的字段名组成的数组，比如 ["title", "date"]
+// 返回：[ { title: "...", body: "...", slug: "..." }, ... ]
+function loadMarkdownDir(dir, required) {
+  // 下面是"链式调用"：readdirSync 返回一个数组，接着对这个数组依次调用
+  // .filter()、.map()，每一步都返回新数组，像流水线一样处理。
   return readdirSync(dir)
+    // 只保留以 .md 结尾的文件，其他文件忽略。
+    // (file) => file.endsWith(".md") 是"箭头函数"：一个只写了一行的小函数。
     .filter((file) => file.endsWith(".md"))
-    .map((file) => ({
-      ...parsePost(readFileSync(join(dir, file), "utf8"), file),
-      slug: basename(file, ".md"), // "hello.md" → "hello"
-    }))
-    .sort((a, b) => new Date(b.date) - new Date(a.date)); // 新文章排前面
+    // 把每个文件名变成一个"对象"：读文件 → 解析 → 校验 → 补上 slug 字段。
+    // 这次箭头后面跟的是花括号 { }：里面可以写多行语句，用 return 返回结果。
+    .map((file) => {
+      // 读出文件全文，拆成"元信息 + 正文"。
+      const meta = parseFrontMatter(readFileSync(join(dir, file), "utf8"), file);
+      // 校验必填字段：缺了任何一个，生成的页面都会出现 undefined，
+      // 所以直接报错并中断构建（错误原则同上：尽早暴露）。
+      for (const key of required) {
+        if (!meta[key]) {
+          throw new Error(`${file} 的 front matter 缺少 ${key}`);
+        }
+      }
+      // 返回一个新对象。开头的 ...meta 是"展开"：把 meta 里的全部字段
+      // 复制进来，再追加一个 slug 字段。
+      // slug = 用在网址里的短标识，直接取文件名去掉 .md 后缀：
+      // hello.md → hello → 网址 /posts/hello/
+      return { ...meta, slug: basename(file, ".md") };
+    });
 }
 
-// 把模板里的 {{key}} 替换成实际的值
+// loadPosts：读取 src/posts/ 下所有文章。
+// 文章必须有 title 和 date（首页的文章列表和排序都依赖这两个字段）。
+function loadPosts() {
+  return loadMarkdownDir(join(SRC, "posts"), ["title", "date"])
+    // 按日期从新到旧排序。sort 需要一个"比较函数"：
+    // 返回负数表示 a 排前面，正数表示 b 排前面。
+    // 这里用 b 的日期减 a 的日期，所以日期更晚的（数值更大）排在前面。
+    // new Date("2026-11-29") 把日期字符串变成可以做减法的时间数值。
+    .sort((a, b) => new Date(b.date) - new Date(a.date));
+}
+
+// loadPages：读取 src/pages/ 下所有"独立页面"。
+// 独立页面 = 不属于文章、不出现在首页文章列表里的普通页面，
+// 比如"关于我"。它只需要有 title（用在这一页浏览器标签页的标题上）。
+function loadPages() {
+  const dir = join(SRC, "pages");
+  // 还没建 pages 文件夹时，就当作"一个独立页面也没有"，返回空数组 []。
+  // 这样一来，不写独立页面也完全可以正常构建。
+  if (!existsSync(dir)) {
+    return [];
+  }
+  return loadMarkdownDir(dir, ["title"]);
+}
+
+// loadProfile：读取 src/profile.md，也就是首页第一屏里显示的个人信息。
+//   name        必须有（头像的文字描述、终端里显示的名字要用它）
+//   avatar      可以不写（头像图片的路径；不写就不显示头像）
+//   github      可以不写（GitHub 主页的完整网址；写了才有 GitHub 按钮）
+//   greeting    可以不写（问候语；不写的话，标题位置显示 name）
+//   background  可以不写（第一屏背景图的路径，比如 /bg.jpg；不写就用样式表里的渐变底色）
+//   正文        可以不写（简要的自我介绍，Markdown 格式）
+function loadProfile() {
+  const file = "profile.md";
+  const profile = parseFrontMatter(readFileSync(join(SRC, file), "utf8"), file);
+  if (!profile.name) {
+    throw new Error(`${file} 的 front matter 缺少 name`);
+  }
+  // 写了 background 时，顺便检查这张图片是不是真的存在（错误原则同上：构建时就暴露，
+  // 不要等发布后才发现背景是空的）。
+  // profile.background?.startsWith("/") 里的 ?. 叫"可选链"：
+  // 没写 background 时 profile.background 是 undefined，普通写法 .startsWith 会报错，
+  // 用 ?. 则直接得到 undefined（当作"条件不成立"），不会报错。
+  // 以 / 开头的路径（比如 /bg.jpg）对应 src/static/ 里的同名文件，
+  // 因为 src/static/ 会被原样复制到网站根目录。完整网址（http 开头）没法在构建时检查，跳过。
+  if (profile.background?.startsWith("/")) {
+    const image = join(SRC, "static", profile.background); // "src/static/bg.jpg"
+    if (!existsSync(image)) {
+      throw new Error(
+        `${file} 的背景图不存在：${profile.background}。请把图片放进 src/static/（应该在 ${image}）`,
+      );
+    }
+  }
+  return profile;
+}
+
+// render：把模板里的 {{key}} 替换成真实的值——一个最简陋的"模板引擎"。
+//   template = 模板全文
+//   vars     = { 键: 值, ... } 要填进去的内容
 function render(template, vars) {
+  // 用 let 而不是 const，因为下面的循环会反复改写它。
   let html = template;
+  // Object.entries(vars) 把对象变成 [键, 值] 组成的数组，
+  // 再用解构赋值把每一对拆成 key 和 value。
   for (const [key, value] of Object.entries(vars)) {
+    // 把所有的 {{key}} 换成 value。
+    // `{{${key}}}` 是模板字符串的嵌套：先算出 ${key} 得到 title，
+    // 整个字符串就是 "{{title}}"。
+    // replaceAll 替换所有出现的位置（replace 只替换第一处）。
     html = html.replaceAll(`{{${key}}}`, value);
   }
   return html;
 }
 
-// 生成首页的文章列表
+// writePage：套上模板，生成一个页面文件。文章、独立页面、首页都经由它输出。
+//
+// 参数：dir     = 输出到哪个文件夹（不存在会自动创建）
+//       title   = 这一页的标题，填进模板的 {{title}}（显示在浏览器标签页上）
+//       content = 这一页的正文 HTML，填进模板的 {{content}}
+//
+// 文件名固定用"文件夹 + index.html"，而不是"hello.html"：
+//   dist/posts/hello/index.html → 网址是 /posts/hello/
+// 服务器遇到文件夹会自动打开里面的 index.html，所以网址里不带 .html；
+// 以后要给文章配图片，也直接放进这个文件夹。
+function writePage(dir, title, content) {
+  // 这个文件夹（以及它的上级文件夹）可能还不存在，先建出来。
+  mkdirSync(dir, { recursive: true });
+  // 把生成的 HTML 写进文件。
+  //   render(layout, …) 把模板里的 {{title}}、{{content}} 换成真实内容。
+  //   第二个参数的写法叫"对象字面量"：直接写出一个 { 键: 值 } 的对象。
+  //   键和变量同名时可以简写：{ title, content }
+  //   等价于 { title: title, content: content }。
+  writeFileSync(join(dir, "index.html"), render(layout, { title, content }));
+}
+
+// renderProfile：生成首页"第一屏"的 HTML 片段，放在首页最上面。
+// 生成的结构（缩进表示嵌套；class 名是留给 CSS 用的钩子，对应 style.css 第九部分）：
+//   <section class="hero" style="--hero-image: url('/bg.jpg')">
+//     │                                            整个第一屏。写了 background 才有 style 这段：
+//     │                                            它给 CSS 变量 --hero-image 赋值，把背景图"告诉"样式表
+//     ├── <div class="hero-inner">                 中间的内容
+//     │   ├── <img class="avatar" …>                 头像
+//     │   └── <div class="terminal">                 终端窗口
+//     │       ├── <div class="terminal-bar">           标题栏
+//     │       │   ├── <span class="dot dot-red"></span>  小圆点（dot-yellow、dot-green 同理）
+//     │       │   └── <span class="terminal-title">xyanya-profile.sh</span>
+//     │       └── <div class="terminal-body">          窗口里的内容，从上到下一行一行
+//     │           ├── <p class="terminal-path">~/blog</p>
+//     │           ├── <p class="terminal-prompt">…</p>  提示符 + 命令 + 光标
+//     │           ├── <div class="terminal-output">     自我介绍
+//     │           │     <h1>问候语</h1> + 若干 <p>       （profile.md 的正文，Markdown 转成的 HTML）
+//     │           └── <div class="badges">             链接按钮
+//     │                 <a class="badge" href="…">…</a>  （GitHub：章鱼猫图标 + 文字）
+//     └── <a class="scroll-hint" href="#posts">…</a>    屏幕底部"往下看文章"的提示
+//   </section>
+function renderProfile(profile) {
+  // 三元运算符：写了 avatar 才生成 <img>，否则是空字符串（不显示头像）。
+  // alt 是图片的文字描述：图片加载失败时显示，读屏器也会读它。
+  const avatar = profile.avatar
+    ? `<img class="avatar" src="${profile.avatar}" alt="${profile.name} 的头像">`
+    : "";
+  // 同理：写了 github（完整网址）才生成按钮，否则是空字符串。
+  // 按钮的内容 = 图标 + 文字 "GitHub"。两者之间不用加空格，间距由 CSS 负责。
+  const github = profile.github
+    ? `<a class="badge" href="${profile.github}">${githubIcon}GitHub</a>`
+    : "";
+  // 装按钮的容器。一个按钮都没有时不生成，否则会留下一个空盒子占地方。
+  // 条件 profile.github 成立（非空字符串）才有这一段。
+  // 开头的 \n 和空格是换行 + 缩进，只是为了让生成的 HTML 源码更好读。
+  const badges = github ? `\n    <div class="badges">${github}</div>` : "";
+  // 终端里显示的名字，模仿"用户名@主机名"的写法：profile@xyanya。
+  // toLowerCase() 把名字转成小写（终端里的主机名习惯用小写）。
+  const host = profile.name.toLowerCase();
+  // 背景图：写了 background（图片路径）才生成 style 属性，例如：
+  //     style="--hero-image: url('/bg.jpg')"
+  // 它的意思是给 CSS 变量 --hero-image 赋值，样式表里用 var(--hero-image) 取用。
+  // 没写 background 就是空字符串 → style 属性整个不出现，CSS 改用兜底的渐变底色。
+  const background = profile.background
+    ? ` style="--hero-image: url('${profile.background}')"`
+    : "";
+  // 标题处显示问候语 greeting；没写 greeting 就退回显示名字。
+  // || 是"逻辑或"：左边有内容就用左边，左边是空字符串（没写）时用右边。
+  const heading = profile.greeting || profile.name;
+  // 返回拼好的 HTML。marked.parse(profile.body) 把正文从 Markdown 变成 HTML 片段，
+  // 它的前后各留了一点空白，只是为了生成出来的源码有缩进、好读。
+  return `<section class="hero"${background}>
+  <div class="hero-inner">
+    ${avatar}
+    <div class="terminal">
+      <div class="terminal-bar">
+        <span class="dot dot-red"></span><span class="dot dot-yellow"></span><span class="dot dot-green"></span>
+        <span class="terminal-title">${host}-profile.sh</span>
+      </div>
+      <div class="terminal-body">
+        <p class="terminal-path">~/blog</p>
+        <p class="terminal-prompt"><span class="prompt-user">profile@${host}</span><span class="prompt-sym">:~$</span> <span class="typed">cat profile.md</span><span class="cursor"></span></p>
+        <div class="terminal-output">
+          <h1>${heading}</h1>
+${marked.parse(profile.body)}        </div>${badges}
+      </div>
+    </div>
+  </div>
+  <a class="scroll-hint" href="#posts">往下看文章<span class="arrow">↓</span></a>
+</section>`;
+}
+
+// renderList：生成首页用的"文章列表"HTML 片段。
 function renderList(posts) {
+  // 把每篇文章变成一行 <li>…</li>，再用换行符 \n 把它们连成一个大字符串。
+  //   <a href="/posts/…/">  文章标题，点击进入文章页
+  //   <time>                日期。<time> 是表示时间的"语义化"标签
   const items = posts
     .map(
       (p) =>
         `  <li><a href="/posts/${p.slug}/">${p.title}</a> <time>${p.date}</time></li>`,
     )
     .join("\n");
+  // 包进 <ul> 列表标签后返回。class="post-list" 是留给 CSS 用的"钩子"，
+  // style.css 里 .post-list 开头的规则专门负责这个列表的样式。
   return `<ul class="post-list">\n${items}\n</ul>`;
 }

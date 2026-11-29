@@ -1,44 +1,76 @@
-# 每次向 main 推送时：构建站点并发布到 GitHub Pages
+# ============================================================
+# deploy.yml —— GitHub Actions 的"工作流程"文件
+#
+# 放在 .github/workflows/ 目录下的 YAML 文件会被 GitHub 自动识别。
+# 每当满足下面的触发条件，GitHub 会临时分配一台干净的 Linux 虚拟机，
+# 按这里写的步骤从上到下逐条执行，执行完虚拟机就销毁。
+#
+# YAML 格式要点：
+#   - 用"缩进"表示层级关系（只能用空格，不能用 Tab，少一个空格都可能出错）
+#   - # 开头的是注释
+#   - 键: 值 是一条配置
+# ============================================================
+
+# 工作流程的名字，显示在仓库的 Actions 页面上
 name: Deploy to GitHub Pages
 
+# on：什么时候触发
 on:
   push:
-    branches: [main]
+    branches: [main] # 当有代码推送到 main 分支时
 
-# 发布 Pages 需要的令牌权限，缺少会导致 deploy 失败
+# permissions：本次运行用的临时令牌（GITHUB_TOKEN）拥有哪些权限。
+# 默认权限很窄，发布 Pages 必须显式放开：
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: read # 读取仓库代码（下面的 checkout 步骤需要）
+  pages: write # 写入 GitHub Pages（部署需要）
+  id-token: write # 生成身份令牌，deploy-pages 用它证明"我是这次运行"
 
-# 同一时刻只跑一个部署，新推送到来时取消正在进行的旧部署
+# concurrency：并发控制。同一个 group 同时只跑一个；
+# 新的推送到来时取消还在进行中的旧部署（反正马上会被新的取代）。
 concurrency:
   group: pages
   cancel-in-progress: true
 
+# jobs：这次运行要做的任务，可以有一个或多个
 jobs:
-  # 第一个任务：在 GitHub 的机器上重做一遍本地构建
+  # 任务一：构建。名字 build 是自己起的，在 Actions 页面上显示为一个分组
   build:
+    # runs-on：在什么系统上跑。ubuntu-latest = GitHub 提供的最新版 Ubuntu 虚拟机
     runs-on: ubuntu-latest
+    # steps：任务里的步骤，从上到下依次执行
     steps:
+      # uses：使用别人写好的"动作"（Action），相当于可复用的脚本，@v7 是版本号。
+      # checkout = 把仓库里的代码拉到这台虚拟机上
       - uses: actions/checkout@v7
+      # 在虚拟机上安装 Node.js
       - uses: actions/setup-node@v7
-        with:
+        with: # with：传给这个动作的参数
           node-version: 26 # 与本机保持一致
-          cache: npm
+          cache: npm # 缓存 npm 下载过的包，加快后续运行
+      # run：直接在虚拟机的终端里执行一条命令。
+      # npm ci = 按 package-lock.json 精确安装依赖（比 npm install 更严格、更快）
       - run: npm ci
+      # 执行构建，等价于在本机运行 npm run build，生成 dist/
       - run: npm run build
+      # 把 dist/ 打包成一个"产物"（artifact），留给下一个任务使用
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: dist
+          path: dist # 要打包的文件夹
 
-  # 第二个任务：等构建完成后，把 dist 产物发布出去
+  # 任务二：部署
   deploy:
-    needs: build
+    needs: build # 依赖关系：等 build 任务成功完成后才开始
     runs-on: ubuntu-latest
     environment:
+      # Pages 固定使用的环境名，不能改
       name: github-pages
+      # ${{ ... }} 是 GitHub Actions 的插值语法：
+      # 取出下面 id 为 deployment 的那一步输出的网址，显示在 Actions 页面上
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # id：给这一步起个名字，上面 url 里的 steps.deployment 指的就是它
       - id: deployment
+        # 把上传的产物发布到 GitHub Pages
+        # （需要仓库 Settings → Pages 的 Source 选为 GitHub Actions）
         uses: actions/deploy-pages@v5
