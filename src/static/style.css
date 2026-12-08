@@ -312,6 +312,14 @@ main img {
     border-radius: 6px; /* 轻微圆角 */
 }
 
+/* 独立成行的数学公式块（Markdown 里用 $$ ... $$ 写的公式，由 KaTeX 生成）：
+   公式很长时（尤其在手机屏幕上）允许在公式块内部横向滚动，不把整页撑宽 */
+main .katex-display {
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 0.25rem 0; /* 上下留一点空隙，防止分数线、根号顶端或底部被裁切 */
+}
+
 /* 分隔线：Markdown 里单独一行的 --- */
 main hr {
     margin: 2.5rem 0;

@@ -13,6 +13,7 @@
 //   src/layout.html                   ──▶  （上面每一个页面都套用这个模板）
 //   src/github.svg                    ──▶  （嵌进首页终端窗口里的 GitHub 按钮，当作章鱼猫图标）
 //   src/static/*                      ──▶  dist/*                                原样复制（css/js/favicon/头像/背景图）
+//   node_modules/katex/dist/*         ──▶  dist/katex/*                          数学公式需要的样式表和字体
 //
 // 运行方式：在项目根目录执行  npm run build   （等价于 node build.mjs）
 //
@@ -42,19 +43,26 @@ import {
 //   join(a, b)       把几段拼成一个路径        join("src", "posts") → "src/posts"
 //   basename(p, ext) 取路径最后一段并去掉后缀  basename("a/hello.md", ".md") → "hello"
 import { join, basename } from "node:path";
-// 第三方库：把 Markdown 文本转换成 HTML。这是项目唯一的依赖，
-// 在 package.json 的 dependencies 里声明，用 npm install 装到 node_modules/。
+// 第三方库（都在 package.json 的 dependencies 里声明，用 npm install 装到 node_modules/）：
+//   marked：把 Markdown 文本转换成 HTML
+//   katex ：把 LaTeX 数学公式（$...$ 和 $$...$$）直接转换成 HTML，
+//           浏览器打开网页时不用再跑公式脚本，打开瞬间就能显示
 import { marked } from "marked";
+import katex from "katex";
 
 // ---------- 2. 固定路径 ----------
 // const 声明"常量"，赋值后不能再改。路径只在这一处定义，想改名只改这里。
 const SRC = "src"; // 源文件目录（人写的）
 const DIST = "dist"; // 输出目录（构建产物，distributable 的缩写）
+const KATEX_DIST = join("node_modules", "katex", "dist"); // KaTeX 自带的样式表和字体所在位置
 
 // ---------- 3. 主流程（从这里往下按顺序读） ----------
 // 下面用到的 loadPosts、writePage、render 等函数定义在文件后半部分。
 // 先调用、后定义是合法的，因为 JS 有"函数声明提升"：用 function 关键字
 // 声明的函数，在代码开始执行前就已经登记好了。
+
+// 先给 marked 装上数学公式扩展，让后面的 marked.parse() 能识别 $...$ 和 $$...$$。
+setupMath();
 
 // 读取页面模板全文。"utf8" 表示按 UTF-8 编码读成字符串（否则是二进制数据）。
 // 模板里有 {{title}}、{{content}} 两个占位符，稍后会被替换成真实内容。
@@ -135,6 +143,11 @@ ${renderList(posts)}
 // （样式、图标、脚本、头像这些不需要加工、直接能用的文件）。
 // 以后往 src/static/ 里加图片等新文件，不用再改这里。
 cpSync(join(SRC, "static"), DIST, { recursive: true });
+
+// 把 KaTeX 自带的样式表和数学字体复制到 dist/katex/。
+// layout.html 里用 <link rel="stylesheet" href="/katex/katex.min.css"> 引入它；
+// 样式和字体都自带在网站里，不依赖外网 CDN，本地离线预览和线上访问都稳定。
+copyKatexAssets();
 
 // 在终端打印一行结果。反引号 ` ` 包起来的字符串叫"模板字符串"，
 // 其中的 ${...} 会先求值再填进去。
@@ -339,7 +352,10 @@ function render(template, vars) {
     // `{{${key}}}` 是模板字符串的嵌套：先算出 ${key} 得到 title，
     // 整个字符串就是 "{{title}}"。
     // replaceAll 替换所有出现的位置（replace 只替换第一处）。
-    html = html.replaceAll(`{{${key}}}`, value);
+    // 第二个参数写成箭头函数 () => value，而不是直接传 value，是为了避开 JS 的一个小坑：
+    // 直接传字符串时，JS 会把里面的 $$、$&、$`、$' 当成特殊指令解释（比如正文里写了 `$x$`
+    // 时，末尾的 $` 会把模板前半段重复塞进正文！）。传函数则返回的字符串会原封不动地填入。
+    html = html.replaceAll(`{{${key}}}`, () => value);
   }
   return html;
 }
@@ -377,6 +393,89 @@ function copyAssets(from, to) {
     // 这里跳过正文源文件 index.md，也跳过以点开头的隐藏文件（如 .DS_Store）。
     filter: (srcPath) => srcPath !== entry && !basename(srcPath).startsWith("."),
   });
+}
+
+// copyKatexAssets：把 KaTeX 自带的样式表和数学字体复制到 dist/katex/。
+// katex.min.css 内部按相对路径 url(fonts/...) 查找字体，所以把 katex.min.css 和
+// fonts/ 一起放进 dist/katex/ 下面，浏览器就能自动加载所有数学符号字体。
+function copyKatexAssets() {
+  const outDir = join(DIST, "katex");
+  mkdirSync(outDir, { recursive: true });
+  cpSync(join(KATEX_DIST, "katex.min.css"), join(outDir, "katex.min.css"));
+  cpSync(join(KATEX_DIST, "fonts"), join(outDir, "fonts"), { recursive: true });
+}
+
+// setupMath：给 marked 注册两个自定义扩展，让 Markdown 原生支持 LaTeX 数学公式。
+// 之所以在 marked 解析阶段就拦截 $...$ 和 $$...$$，而不是等变成 HTML 之后再处理，
+// 是为了避免公式里的 _、*、\\ 被 Markdown 误当成斜体或转义，同时代码块里的 $ 也不会被误判。
+//
+// 支持的写法：
+//   行内公式：$E = mc^2$（$ 与公式内容之间不要留空格；普通美元符号写成 \$）
+//   块级公式：单独占一行的 $$ ... $$（单行或多行都可以，会居中大号显示）
+function setupMath() {
+  // 1. 块级公式扩展：识别独占一块的 $$ ... $$
+  const blockMath = {
+    name: "blockMath",
+    level: "block", // "block" 表示块级元素（像段落、代码块那样独立成块）
+    // start 告诉 marked：如果前面正在读一段普通文字，后面哪个位置可能出现新的块级公式。
+    // 只在新一行的开头找 $$（允许行首有 0~3 个空格，排除 $$$），避免误切行内代码里的 $$。
+    start(src) {
+      const match = src.match(/\n {0,3}\$\$(?!\$)/);
+      return match ? match.index + 1 : undefined;
+    },
+    // tokenizer 负责从当前位置匹配并切出一整块 $$ ... $$。
+    // 内容部分 ((?:\\\$|[^$]|\$(?!\$))+) 的意思：允许公式里写转义的 \$ 和单个 $，
+    // 但一遇到成对的 $$ 就结束，避免把同一行里的两个 $$a$$ 和 $$b$$ 错误吞成一块。
+    tokenizer(src) {
+      const match = src.match(/^ {0,3}\$\$(?!\$)((?:\\\$|[^$]|\$(?!\$))+)\$\$[ \t]*(?:\r?\n|$)/);
+      if (!match) return;
+      const text = match[1].trim();
+      if (!text) return; // 空的 $$ $$ 不当作公式
+      return { type: "blockMath", raw: match[0], text };
+    },
+    // renderer 负责把切出来的公式文本交给 KaTeX 渲染成 HTML。
+    //   displayMode: true  居中大号显示（块级公式样式）
+    //   strict: false      允许在 \text{中文} 里直接写中文，不在终端打印多余警告
+    renderer(token) {
+      return katex.renderToString(token.text, { displayMode: true, strict: false }) + "\n";
+    },
+  };
+
+  // 2. 行内公式扩展：识别嵌在句子里的 $...$（以及写在句子中间的 $$...$$）
+  const inlineMath = {
+    name: "inlineMath",
+    level: "inline", // "inline" 表示行内元素（像加粗、链接那样嵌在一段文字里）
+    // 告诉 marked 遇到 $ 时尝试用下面的 tokenizer 解析
+    start(src) {
+      return src.indexOf("$");
+    },
+    tokenizer(src) {
+      // 先看是不是嵌在句子里的 $$...$$（比如 "公式 $$a$$ 和 $$b$$"；同样不跨反引号 `，避免误吃行内代码里的 $$）
+      const displayMatch = src.match(/^\$\$(?!\$)((?:\\\$|[^$`]|\$(?!\$))+)\$\$(?!\$)/);
+      if (displayMatch) {
+        const text = displayMatch[1].trim();
+        if (text) {
+          return { type: "inlineMath", raw: displayMatch[0], text, displayMode: true };
+        }
+      }
+      // 再看普通的行内公式 $...$。正则规则与 GitHub / Obsidian 保持一致，尽量不误伤普通价格和代码：
+      //   ^\$(?!\$|\s)                   开头必须是单个 $，且紧跟的不能是空格（避免 "$ 5"）
+      //   ((?:\\.|[^$\\\n`])*?(?<!\s))   公式内容：支持内部转义 \$，不跨换行和反引号 `（避免未闭合的 $10 吞掉后面 `$x$` 里的 $），结尾不能是空格
+      //   \$(?![0-9])                    结束的 $ 后面不能紧跟数字（避免 "价格$5,$10" 被误判）
+      const inlineMatch = src.match(/^\$(?!\$|\s)((?:\\.|[^$\\\n`])*?(?<!\s))\$(?![0-9])/);
+      if (!inlineMatch) return;
+      return { type: "inlineMath", raw: inlineMatch[0], text: inlineMatch[1], displayMode: false };
+    },
+    renderer(token) {
+      return katex.renderToString(token.text, {
+        displayMode: token.displayMode,
+        strict: false,
+      });
+    },
+  };
+
+  // 把两个扩展注册到 marked 里，之后全站所有的 marked.parse() 都会自动支持公式
+  marked.use({ extensions: [blockMath, inlineMath] });
 }
 
 // renderProfile：生成首页"第一屏"的 HTML 片段，放在首页最上面。
