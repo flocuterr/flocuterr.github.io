@@ -4,14 +4,15 @@
 // 它只做一件事：把 src/ 里的"源文件"（人写的）转换成 dist/ 里的
 // "纯静态网页"（给浏览器看的，可以直接放到任何服务器上）。
 //
-//   源文件              产物
-//   src/posts/xxx.md  ──▶  dist/posts/xxx/index.html   每篇文章一页（网址 /posts/xxx/）
-//   src/pages/xxx.md  ──▶  dist/xxx/index.html          每个独立页面一页（网址 /xxx/）
-//   src/profile.md    ──▶  dist/index.html 的第一屏          首页：背景图 + 头像 + 终端窗口里的自我介绍
-//                     ──▶  dist/index.html                   首页（第一屏的下面是文章列表）
-//   src/layout.html   ──▶  （上面每一个页面都套用这个模板）
-//   src/github.svg    ──▶  （嵌进首页终端窗口里的 GitHub 按钮，当作章鱼猫图标）
-//   src/static/*      ──▶  dist/*                       原样复制（css/js/favicon/头像/背景图）
+//   源文件                                产物
+//   src/posts/xxx/index.md (+ 图片等) ──▶  dist/posts/xxx/index.html (+ 图片等)  每篇文章一页（网址 /posts/xxx/）
+//   src/posts/xxx.md                  ──▶  dist/posts/xxx/index.html             纯文字文章也可以直接放单个 .md
+//   src/pages/xxx/index.md 或 xxx.md  ──▶  dist/xxx/index.html (+ 图片等)        每个独立页面一页（网址 /xxx/）
+//   src/profile.md                    ──▶  dist/index.html 的第一屏              首页：背景图 + 头像 + 终端窗口里的自我介绍
+//                                     ──▶  dist/index.html                       首页（第一屏的下面是文章列表）
+//   src/layout.html                   ──▶  （上面每一个页面都套用这个模板）
+//   src/github.svg                    ──▶  （嵌进首页终端窗口里的 GitHub 按钮，当作章鱼猫图标）
+//   src/static/*                      ──▶  dist/*                                原样复制（css/js/favicon/头像/背景图）
 //
 // 运行方式：在项目根目录执行  npm run build   （等价于 node build.mjs）
 //
@@ -28,7 +29,7 @@
 // 才往下走。构建脚本从头到尾只跑一次，不需要同时处理很多请求，
 // 所以同步写法最容易读，也完全够用。
 import {
-  readdirSync, // 读取一个文件夹，返回里面所有文件名组成的数组
+  readdirSync, // 读取一个文件夹，返回里面的文件 / 文件夹列表
   readFileSync, // 读取一个文件的全部内容
   writeFileSync, // 把一段内容写入文件（文件不存在就创建，存在就覆盖）
   mkdirSync, // 新建文件夹
@@ -76,11 +77,11 @@ rmSync(DIST, { recursive: true, force: true });
 mkdirSync(DIST, { recursive: true });
 
 // 读取 src/posts/ 下的所有文章，得到一个数组。每个元素是一篇文章
-// （有 title、date、body、slug 字段），并且已按日期从新到旧排好序。
+// （有 title、date、body、slug、assetsDir 字段），并且已按日期从新到旧排好序。
 const posts = loadPosts();
 
 // 读取 src/pages/ 下的所有"独立页面"，得到一个数组。
-// 每个元素是一个页面（有 title、body、slug 字段）。
+// 每个元素是一个页面（有 title、body、slug、assetsDir 字段）。
 const pages = loadPages();
 
 // 读取首页第一屏要用的个人信息（名字、头像、GitHub 网址、问候语、背景图、简要介绍）。
@@ -89,16 +90,29 @@ const profile = loadProfile();
 // 第一步：为每一篇文章生成一个页面。
 // for (const x of 数组) ：依次取出数组里的每个元素，循环执行花括号里的代码。
 for (const post of posts) {
-  // 输出到 dist/posts/<slug>/index.html，网址是 /posts/<slug>/。
+  // 这篇文章的输出目录：dist/posts/<slug>/（对应的网址是 /posts/<slug>/）
+  const outDir = join(DIST, "posts", post.slug);
+  // 如果这篇文章是用独立文件夹存放的（比如 src/posts/hello/），
+  // 先把文件夹里除 index.md 之外的附带文件（配图、子文件夹等）复制过去。
+  // 这样正文里写的 ![说明](pic.jpg) 就能在 /posts/hello/pic.jpg 找到。
+  if (post.assetsDir) {
+    copyAssets(post.assetsDir, outDir);
+  }
+  // 生成 dist/posts/<slug>/index.html（放在复制之后，保证 index.html 永远是生成的网页）。
   // marked.parse(post.body) 负责把 Markdown 正文变成 HTML 片段。
-  writePage(join(DIST, "posts", post.slug), post.title, marked.parse(post.body));
+  writePage(outDir, post.title, marked.parse(post.body));
 }
 
 // 第二步：为每一个独立页面生成一个页面。
 // 和文章唯一的区别是网址：独立页面不带 posts/ 这一层。
-// 比如 src/pages/about.md → dist/about/index.html → 网址 /about/
+// 比如 src/pages/about.md 或 src/pages/about/index.md → dist/about/index.html → 网址 /about/
 for (const page of pages) {
-  writePage(join(DIST, page.slug), page.title, marked.parse(page.body));
+  const outDir = join(DIST, page.slug);
+  // 独立页面同样支持用文件夹管理配图（比如 src/pages/about/index.md + 图片）
+  if (page.assetsDir) {
+    copyAssets(page.assetsDir, outDir);
+  }
+  writePage(outDir, page.title, marked.parse(page.body));
 }
 
 // 第三步：生成首页 dist/index.html。
@@ -129,7 +143,7 @@ console.log(`构建完成：${posts.length} 篇文章、${pages.length} 个独�
 // ---------- 4. 工具函数 ----------
 
 // parseFrontMatter：把一个 Markdown 文件拆成"元信息"和"正文"。
-// 这是一个通用功能：文章（src/posts/*.md）、独立页面（src/pages/*.md）
+// 这是一个通用功能：文章（src/posts/）、独立页面（src/pages/）
 // 和个人信息（src/profile.md）都是这种格式，所以共用这一个函数。
 //
 // 文件格式：
@@ -175,38 +189,86 @@ function parseFrontMatter(raw, file) {
   return { ...meta, body: match[2] };
 }
 
-// loadMarkdownDir：读取某个文件夹下所有的 .md 文件，整理成一个数组。
+// loadMarkdownDir：读取某个文件夹下的所有文章（或独立页面），整理成一个数组。
 // 文章和独立页面都要做这件事，只有"哪些字段必须填"不同，所以抽成一个
 // 共用的函数，免得同样的代码写两遍。
 //
+// 支持两种存放方式（可以混用）：
+//   1. 文件夹形式（推荐，有配图时方便把文章和图片放在一起管理）：
+//      src/posts/hello/index.md + 同一文件夹里的图片
+//      → slug 取文件夹名 "hello"，assetsDir 记录 "src/posts/hello"
+//   2. 单文件形式（纯文字文章也可以直接放一个 .md，不用建文件夹）：
+//      src/posts/hello.md
+//      → slug 取去掉 .md 的文件名 "hello"，assetsDir 为 null
+//
 // 参数：dir      = 要读取的文件夹，比如 "src/posts"
 //       required = 必须填写的字段名组成的数组，比如 ["title", "date"]
-// 返回：[ { title: "...", body: "...", slug: "..." }, ... ]
+// 返回：[ { title: "...", body: "...", slug: "...", assetsDir: "..." 或 null }, ... ]
 function loadMarkdownDir(dir, required) {
-  // 下面是"链式调用"：readdirSync 返回一个数组，接着对这个数组依次调用
-  // .filter()、.map()，每一步都返回新数组，像流水线一样处理。
-  return readdirSync(dir)
-    // 只保留以 .md 结尾的文件，其他文件忽略。
-    // (file) => file.endsWith(".md") 是"箭头函数"：一个只写了一行的小函数。
-    .filter((file) => file.endsWith(".md"))
-    // 把每个文件名变成一个"对象"：读文件 → 解析 → 校验 → 补上 slug 字段。
-    // 这次箭头后面跟的是花括号 { }：里面可以写多行语句，用 return 返回结果。
-    .map((file) => {
-      // 读出文件全文，拆成"元信息 + 正文"。
-      const meta = parseFrontMatter(readFileSync(join(dir, file), "utf8"), file);
-      // 校验必填字段：缺了任何一个，生成的页面都会出现 undefined，
-      // 所以直接报错并中断构建（错误原则同上：尽早暴露）。
-      for (const key of required) {
-        if (!meta[key]) {
-          throw new Error(`${file} 的 front matter 缺少 ${key}`);
-        }
+  const items = [];
+  // Set 是一种"不允许重复的集合"，用来登记已经出现过的 slug。
+  // 如果同一目录下同时有 hello.md 和 hello/ 文件夹，立刻报错，避免它们互相覆盖。
+  const seenSlugs = new Set();
+
+  // withFileTypes: true 让 readdirSync 返回的对象带上文件类型信息，
+  // 后面就能用 entry.isDirectory() / entry.isFile() 区分文件夹和普通文件。
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    // 跳过以点开头的隐藏文件 / 文件夹（例如系统的 .DS_Store）
+    if (entry.name.startsWith(".")) {
+      continue;
+    }
+
+    // 根据"文件夹"还是"单个 .md 文件"，确定三个信息：
+    //   slug      用在网址里的短标识（例如 "hello" → 网址 /posts/hello/）
+    //   mdPath    Markdown 正文文件的路径
+    //   assetsDir 附带文件（图片等）所在的文件夹；单文件形式没有，记为 null
+    let slug;
+    let mdPath;
+    let assetsDir;
+
+    if (entry.isDirectory()) {
+      slug = entry.name;
+      assetsDir = join(dir, entry.name);
+      mdPath = join(assetsDir, "index.md");
+      // 文件夹形式规定正文文件必须叫 index.md；找不到就立刻报错提示。
+      if (!existsSync(mdPath)) {
+        throw new Error(
+          `${assetsDir} 文件夹里缺少 index.md（用文件夹存放文章或页面时，正文文件名固定叫 index.md）`,
+        );
       }
-      // 返回一个新对象。开头的 ...meta 是"展开"：把 meta 里的全部字段
-      // 复制进来，再追加一个 slug 字段。
-      // slug = 用在网址里的短标识，直接取文件名去掉 .md 后缀：
-      // hello.md → hello → 网址 /posts/hello/
-      return { ...meta, slug: basename(file, ".md") };
-    });
+    } else if (entry.isFile() && entry.name.endsWith(".md")) {
+      slug = basename(entry.name, ".md");
+      assetsDir = null;
+      mdPath = join(dir, entry.name);
+    } else {
+      // 直接散落在 src/posts/ 或 src/pages/ 里的非 .md 文件忽略不处理
+      continue;
+    }
+
+    // 防止同名冲突：比如同时存在 hello.md 和 hello/ 文件夹。
+    if (seenSlugs.has(slug)) {
+      throw new Error(
+        `${dir} 下出现重名："${slug}" 同时存在 ${slug}.md 和 ${slug}/ 文件夹，请只保留其中一个`,
+      );
+    }
+    seenSlugs.add(slug);
+
+    // 读出正文文件全文，拆成"元信息 + 正文"。
+    // 把 mdPath 传给 parseFrontMatter，出错时能准确报出是哪个文件路径出了问题。
+    const meta = parseFrontMatter(readFileSync(mdPath, "utf8"), mdPath);
+    // 校验必填字段：缺了任何一个，生成的页面都会出现 undefined，
+    // 所以直接报错并中断构建（错误原则同上：尽早暴露）。
+    for (const key of required) {
+      if (!meta[key]) {
+        throw new Error(`${mdPath} 的 front matter 缺少 ${key}`);
+      }
+    }
+    // 把整理好的对象放进结果数组。开头的 ...meta 是"展开"：
+    // 把 meta 里的全部字段复制进来，再追加 slug 和 assetsDir 字段。
+    items.push({ ...meta, slug, assetsDir });
+  }
+
+  return items;
 }
 
 // loadPosts：读取 src/posts/ 下所有文章。
@@ -291,7 +353,7 @@ function render(template, vars) {
 // 文件名固定用"文件夹 + index.html"，而不是"hello.html"：
 //   dist/posts/hello/index.html → 网址是 /posts/hello/
 // 服务器遇到文件夹会自动打开里面的 index.html，所以网址里不带 .html；
-// 以后要给文章配图片，也直接放进这个文件夹。
+// 文章配图也会由下面的 copyAssets 复制到这个文件夹里，正文里直接写相对路径就能显示。
 function writePage(dir, title, content) {
   // 这个文件夹（以及它的上级文件夹）可能还不存在，先建出来。
   mkdirSync(dir, { recursive: true });
@@ -301,6 +363,20 @@ function writePage(dir, title, content) {
   //   键和变量同名时可以简写：{ title, content }
   //   等价于 { title: title, content: content }。
   writeFileSync(join(dir, "index.html"), render(layout, { title, content }));
+}
+
+// copyAssets：把文章（或独立页面）文件夹里的附带文件（图片、子文件夹等）复制到输出目录。
+// 参数：from = 源文件夹，比如 "src/posts/hello"
+//       to   = 输出文件夹，比如 "dist/posts/hello"
+function copyAssets(from, to) {
+  // 正文源文件的路径（例如 "src/posts/hello/index.md"），它会被转成 index.html，不需要原样发布出去
+  const entry = join(from, "index.md");
+  cpSync(from, to, {
+    recursive: true, // 连同里面可能建的子文件夹（如 images/）一起复制
+    // filter 会在复制每一个文件或文件夹前被调用：返回 true 才复制，返回 false 就跳过。
+    // 这里跳过正文源文件 index.md，也跳过以点开头的隐藏文件（如 .DS_Store）。
+    filter: (srcPath) => srcPath !== entry && !basename(srcPath).startsWith("."),
+  });
 }
 
 // renderProfile：生成首页"第一屏"的 HTML 片段，放在首页最上面。
