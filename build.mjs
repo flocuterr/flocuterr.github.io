@@ -63,6 +63,8 @@ const KATEX_DIST = join("node_modules", "katex", "dist"); // KaTeX 自带的样�
 
 // 先给 marked 装上数学公式扩展，让后面的 marked.parse() 能识别 $...$ 和 $$...$$。
 setupMath();
+setupCallouts();
+setupWikiImages();
 
 // 读取页面模板全文。"utf8" 表示按 UTF-8 编码读成字符串（否则是二进制数据）。
 // 模板里有 {{title}}、{{content}} 两个占位符，稍后会被替换成真实内容。
@@ -108,7 +110,8 @@ for (const post of posts) {
   }
   // 生成 dist/posts/<slug>/index.html（放在复制之后，保证 index.html 永远是生成的网页）。
   // marked.parse(post.body) 负责把 Markdown 正文变成 HTML 片段。
-  writePage(outDir, post.title, marked.parse(post.body));
+  const pixelHeading = `<div class="pixel-only px-reading-head"><a href="/#pixel-posts">文章索引</a><time>${post.date}</time><h1>${post.title}</h1></div>`;
+  writePage(outDir, post.title, pixelHeading + renderPost(post.body, post.assetsDir));
 }
 
 // 第二步：为每一个独立页面生成一个页面。
@@ -133,7 +136,8 @@ for (const page of pages) {
 writePage(
   DIST, // 直接写进 dist/ 文件夹（即 dist/index.html）
   "Xyanya's Blog", // 显示在浏览器标签页上的标题
-  `${renderProfile(profile)}
+  `${renderPixelHome()}
+${renderProfile(profile)}
 <section class="posts" id="posts">
 ${renderList(posts)}
 </section>`,
@@ -143,6 +147,7 @@ ${renderList(posts)}
 // （样式、图标、脚本、头像这些不需要加工、直接能用的文件）。
 // 以后往 src/static/ 里加图片等新文件，不用再改这里。
 cpSync(join(SRC, "static"), DIST, { recursive: true });
+cpSync(join(SRC, "pixel", "assets"), join(DIST, "pixel"), { recursive: true });
 
 // 把 KaTeX 自带的样式表和数学字体复制到 dist/katex/。
 // layout.html 里用 <link rel="stylesheet" href="/katex/katex.min.css"> 引入它；
@@ -378,7 +383,7 @@ function writePage(dir, title, content) {
   //   第二个参数的写法叫"对象字面量"：直接写出一个 { 键: 值 } 的对象。
   //   键和变量同名时可以简写：{ title, content }
   //   等价于 { title: title, content: content }。
-  writeFileSync(join(dir, "index.html"), render(layout, { title, content }));
+  writeFileSync(join(dir, "index.html"), render(layout, { title, homeAbout: dir === DIST ? '<a href="/about/">About</a>' : '', homeStyle: dir === DIST ? ' id="default-home-style"' : '', pixelNav: pages.map(page => `<a href="/${page.slug}/">${page.homeTitle || page.title}</a>`).join(""), content }));
 }
 
 // copyAssets：把文章（或独立页面）文件夹里的附带文件（图片、子文件夹等）复制到输出目录。
@@ -403,6 +408,36 @@ function copyKatexAssets() {
   mkdirSync(outDir, { recursive: true });
   cpSync(join(KATEX_DIST, "katex.min.css"), join(outDir, "katex.min.css"));
   cpSync(join(KATEX_DIST, "fonts"), join(outDir, "fonts"), { recursive: true });
+}
+
+// Obsidian callout：首行给出类型与标题，后续引用行是 Markdown 正文。
+function setupCallouts() {
+  marked.use({ extensions: [{
+    name: "callout",
+    level: "block",
+    tokenizer(src) {
+      const header = /^ {0,3}>[ \t]*\[!([\w-]+)\]([+-]?)(?:[ \t]+([^\n]*))?[ \t]*(?:\n|$)/.exec(src);
+      if (!header) return;
+      const quoted = /^(?: {0,3}>[^\n]*(?:\n|$))*/.exec(src.slice(header[0].length))[0];
+      const body = quoted.replace(/^ {0,3}>[ \t]?/gm, "");
+      const type = header[1].toLowerCase();
+      const title = header[3]?.trim() || (type === "question" ? "问题" : type);
+      return {
+        type: "callout", raw: header[0] + quoted, kind: type, fold: header[2],
+        title: this.lexer.inline(title), tokens: this.lexer.blockTokens(body),
+      };
+    },
+    renderer(token) {
+      const title = this.parser.parseInline(token.title);
+      const body = this.parser.parse(token.tokens);
+      const attributes = `class="callout" data-callout="${token.kind}"`;
+      if (token.fold) {
+        const open = token.fold === "+" ? " open" : "";
+        return `<details ${attributes}${open}><summary class="callout-title">${title}</summary>${body}</details>\n`;
+      }
+      return `<aside ${attributes}><div class="callout-title">${title}</div>${body}</aside>\n`;
+    },
+  }] });
 }
 
 // setupMath：给 marked 注册两个自定义扩展，让 Markdown 原生支持 LaTeX 数学公式。
@@ -478,6 +513,107 @@ function setupMath() {
   marked.use({ extensions: [blockMath, inlineMath] });
 }
 
+// Obsidian 的图片嵌入复用 marked 原有的图片渲染器。
+function setupWikiImages() {
+  marked.use({ extensions: [{
+    name: "wikiImage",
+    level: "inline",
+    start(src) { return src.indexOf("![["); },
+    tokenizer(src) {
+      const match = /^!\[\[([^\]\n|]+?\.(?:avif|bmp|gif|ico|jpe?g|png|svg|webp))(?:\|([^\]\n]*))?\]\]/i.exec(src);
+      if (!match) return;
+      const href = match[1].trim().split("/").map(encodeURIComponent).join("/");
+      const text = match[2] || basename(match[1]);
+      return { type: "image", raw: match[0], href, text, tokens: [{ type: "text", raw: text, text }] };
+    },
+  }] });
+}
+
+function resolvePostImage(token, assetsDir) {
+  if (token.type !== "image") return;
+  const href = token.href;
+  if (/^(?:[a-z][\w+.-]*:|[/?#])/i.test(href)) return;
+  const path = href.split(/[?#]/, 1)[0];
+  if (path.includes("/") || path.includes("\\")) return;
+  let name;
+  try { name = decodeURIComponent(path); } catch { name = path; }
+  if (name.includes("/") || name.includes("\\") || name === "." || name === "..") return;
+  // 兼容早期文章把配图直接放在 index.md 旁边的写法。
+  if (assetsDir && !existsSync(join(assetsDir, "attachment", name)) && existsSync(join(assetsDir, name))) return;
+  token.href = `attachment/${href}`;
+}
+
+// 只把文章正文的章节标题加入目录，引用和代码示例里的标题不算章节。
+function renderPost(markdown, assetsDir) {
+  const tokens = marked.lexer(markdown);
+  marked.walkTokens(tokens, token => resolvePostImage(token, assetsDir));
+  // Markdown 的软换行可能把单独一行的图片和前文放在同一个段落。
+  marked.walkTokens(tokens, block => {
+    if (block.type !== "paragraph") return;
+    const parts = block.tokens;
+    for (const [index, image] of parts.entries()) {
+      if (image.type !== "image") continue;
+      const before = parts[index - 1];
+      const after = parts[index + 1];
+      const startsLine = !before || before.type === "br" || /\n[^\S\n]*$/.test(before.raw);
+      const endsLine = !after || after.type === "br" || /^[^\S\n]*\n/.test(after.raw);
+      if (startsLine && endsLine) {
+        const html = marked.Parser.parseInline([image]).replace("<img ", '<img class="post-image" ');
+        parts[index] = { type: "html", raw: image.raw, text: html, block: false };
+      }
+    }
+  });
+  const headings = [];
+  let hasLab = false;
+  for (const [index, token] of tokens.entries()) {
+    // 独立段落中的实验标记，代码示例和引用保持原样。
+    const lab = token.type === 'paragraph' && /^::(coin|vi)$/.exec(token.text.trim());
+    if (lab) {
+      hasLab = true;
+      const hint = lab[1] === 'coin' ? '比较硬币的先验与后验' : '比较双峰后验与高斯近似';
+      const text = `<div class="math-lab" data-lab="${lab[1]}">${hint}（请启用 JavaScript）</div>`;
+      tokens[index] = { type: 'html', raw: token.raw, text, block: true };
+      continue;
+    }
+    if (token.type !== "heading") continue;
+    const id = `post-section-${headings.length + 1}`;
+    const html = marked.parser([token]).replace(`<h${token.depth}>`, `<h${token.depth} id="${id}">`);
+    tokens[index] = { type: "html", raw: token.raw, text: html, block: true };
+    headings.push({ id, depth: token.depth, label: headingLabel(token.tokens) });
+  }
+  let body = marked.parser(tokens);
+  if (hasLab) {
+    // 优先使用笔记自带的脚本，其他文章可复用唯一一份实验脚本。
+    let src = './math-lab.js';
+    if (!assetsDir || !existsSync(join(assetsDir, 'math-lab.js'))) {
+      const owners = posts.filter(p => p.assetsDir && existsSync(join(p.assetsDir, 'math-lab.js')));
+      if (owners.length !== 1) throw new Error('无法确定交互实验脚本，请在笔记目录放置 math-lab.js');
+      src = `/posts/${encodeURIComponent(owners[0].slug)}/math-lab.js`;
+    }
+    body += `<script defer src="${src}"></script>`;
+  }
+  if (!headings.length) return body;
+
+  const ancestors = [];
+  const links = headings.map(({ id, depth, label }) => {
+    while (ancestors.length && ancestors.at(-1).depth >= depth) ancestors.pop();
+    const parent = ancestors.at(-1)?.id ?? "";
+    const level = ancestors.length;
+    ancestors.push({ id, depth });
+    return `<a href="#${id}" data-parent="${parent}" style="--level: ${level}">${label}</a>`;
+  }).join("\n");
+  return `<div class="post-layout"><nav class="post-toc" aria-label="文章目录"><strong>文章目录</strong>${links}</nav><article>${body}</article></div><script defer src="/post-toc.js"></script>`;
+}
+
+function headingLabel(tokens) {
+  return tokens.map(token => {
+    if (token.type === "html") return "";
+    if (token.type === "br") return " ";
+    if (token.tokens) return headingLabel(token.tokens);
+    return (token.text ?? token.raw).replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  }).join("");
+}
+
 // renderProfile：生成首页"第一屏"的 HTML 片段，放在首页最上面。
 // 生成的结构（缩进表示嵌套；class 名是留给 CSS 用的钩子，对应 style.css 第九部分）：
 //   <section class="hero" style="--hero-image: url('/bg.jpg')">
@@ -502,7 +638,7 @@ function renderProfile(profile) {
   // 三元运算符：写了 avatar 才生成 <img>，否则是空字符串（不显示头像）。
   // alt 是图片的文字描述：图片加载失败时显示，读屏器也会读它。
   const avatar = profile.avatar
-    ? `<img class="avatar" src="${profile.avatar}" alt="${profile.name} 的头像">`
+    ? `<img class="avatar" src="${profile.avatar}" alt="${profile.name}’s portrait">`
     : "";
   // 同理：写了 github（完整网址）才生成按钮，否则是空字符串。
   // 按钮的内容 = 图标 + 文字 "GitHub"。两者之间不用加空格，间距由 CSS 负责。
@@ -545,8 +681,89 @@ ${marked.parse(profile.body)}        </div>${badges}
       </div>
     </div>
   </div>
-  <a class="scroll-hint" href="#posts">往下看文章<span class="arrow">↓</span></a>
+  <a class="scroll-hint" href="#posts">Browse posts<span class="arrow">↓</span></a>
 </section>`;
+}
+
+// 时间线内容只从 src/pixel/timeline.md 读取，浏览器脚本负责绘制和动画。
+function renderTimeline() {
+  const file = join(SRC, 'pixel', 'timeline.md');
+  const raw = readFileSync(file, 'utf8').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+  const { title = 'Timeline', start, body } = parseFrontMatter(raw, file);
+  const fail = message => { throw new Error(`${file}：${message}`); };
+  function date(value) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value)) ||
+        new Date(value).toISOString().slice(0, 10) !== value) fail(`无效日期 ${value}，请写 YYYY-MM-DD`);
+    return value;
+  }
+  const data = { start: date(start), limbs: [], vines: [], marks: [] };
+  if (Date.parse(start) >= Date.now()) fail('起始日期必须早于当前时间');
+  let section, parent;
+  const text = body.replace(/<!--[\s\S]*?-->/g, '');
+  for (const block of text.split(/^(?=#{1,3}\s)/m)) {
+    if (!block.trim()) continue;
+    const [heading, ...lines] = block.trim().split('\n');
+    const match = /^(#{1,3})\s+(.+)$/.exec(heading);
+    if (!match) fail(`请检查标题 ${heading}`);
+    const level = match[1].length;
+    const name = match[2].trim();
+    const description = lines.join('\n').trim();
+    if (level === 1) {
+      if (!['Chapters', 'Habits'].includes(name)) fail(`未知分区 ${name}`);
+      section = name;
+      parent = null;
+      continue;
+    }
+    if (!section) fail(`请在 ${heading} 前添加 # Chapters 或 # Habits`);
+    const [label, ...rest] = name.split('|').map(value => value.trim());
+    const caption = rest.join(' | ');
+    if (level === 2 && section === 'Chapters') {
+      const [range, ...intro] = description.split('\n');
+      const period = /^(\S+?)\s*~\s*([^\s|]+)(?:\s*\|\s*(.+))?$/.exec(range);
+      if (!period) fail(`${name} 下需填写 YYYY-MM-DD ~ YYYY-MM-DD 或 YYYY-MM-DD ~ now`);
+      const [, from, end, span] = period;
+      if (date(from) < start || (end === 'now' ? Date.parse(from) > Date.now() : date(end) < from)) fail(`${name} 的日期范围不正确`);
+      parent = { key: `chapter-${data.limbs.length}`, name, start: from, end,
+        span: span || `${from} – ${end}`, blurb: intro.join('\n').trim(), leaves: [] };
+      data.limbs.push(parent);
+    } else if (level === 2) {
+      if (!label || data.vines.some(v => v.label === label)) fail(`习惯标签为空或重复：${label}`);
+      parent = { label, title: caption || label, text: description };
+      data.vines.push(parent);
+    } else if (!parent) {
+      fail(`${heading} 需要归属一个二级标题`);
+    } else if (section === 'Chapters') {
+      parent.leaves.push({ year: caption ? label : '', title: caption || name, text: description });
+    } else {
+      if (!caption || date(label) < start || Date.parse(label) > Date.now()) fail(`请检查里程碑日期和标题：${name}`);
+      data.marks.push({ vine: parent.label, date: label, title: caption, text: description });
+    }
+  }
+  if (!data.limbs.length) return '';
+  data.marks.sort((a, b) => a.date.localeCompare(b.date));
+  return render(readFileSync(join(SRC, 'pixel', 'timeline.html'), 'utf8'), {
+    year: start.slice(0, 4),
+    title: title.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;'),
+    data: JSON.stringify(data).replaceAll('<', '\\u003c'),
+  });
+}
+
+// 像素首页
+function renderPixelHome() {
+  const template = readFileSync(join(SRC, "pixel", "home.html"), "utf8");
+  const avatar = profile.avatar === "/avatar.png" ? "/pixel/avatar.png" : profile.avatar;
+  const portrait = avatar ? `<figure class="avatar"><figcaption class="avatar-head">${profile.name}</figcaption><div class="avatar-screen"><img src="${avatar}" alt="${profile.name}’s portrait" width="128" height="128"></div></figure>` : "";
+  const facts = ['Work', 'Learning', 'Gaming', 'Thinking'].map(label => {
+    const text = (profile[label.toLowerCase()] || '').replaceAll('&', '&amp;').replaceAll('<', '&lt;');
+    return `<div><dt>${label}</dt><dd>${text}</dd></div>`;
+  }).join('');
+  const rows = posts.map(post =>
+    `<a href="/posts/${post.slug}/"><span class="cur" aria-hidden="true">&gt;</span><span class="name">${post.homeTitle || post.title}</span><time class="what">${post.date}</time></a>`
+  ).join("");
+  const timeline = renderTimeline();
+  return render(template, { portrait, timeline, greeting: profile.greeting || profile.name,
+    nav: pages.filter(page => page.slug !== 'about').map(page => `<a href="/${page.slug}/">${page.homeTitle || page.title}</a>`).join(""),
+    intro: marked.parse(profile.body), facts, rows, updated: profile.updated ? `Updated ${profile.updated}` : '' });
 }
 
 // renderList：生成首页用的"文章列表"HTML 片段。
@@ -557,7 +774,7 @@ function renderList(posts) {
   const items = posts
     .map(
       (p) =>
-        `  <li><a href="/posts/${p.slug}/">${p.title}</a> <time>${p.date}</time></li>`,
+        `  <li><a href="/posts/${p.slug}/">${p.homeTitle || p.title}</a> <time>${p.date}</time></li>`,
     )
     .join("\n");
   // 包进 <ul> 列表标签后返回。class="post-list" 是留给 CSS 用的"钩子"，

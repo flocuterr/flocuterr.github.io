@@ -283,6 +283,22 @@ main h3 {
     font-size: 1.2rem;
 }
 
+main table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    margin: 0 0 1.5rem;
+}
+
+main th,
+main td {
+    border: 1px solid var(--border);
+    padding: 0.45rem clamp(0.25rem, 1vw, 0.75rem);
+    text-align: center;
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+}
+
 main p {
     margin: 0 0 1.25rem; /* 段落之间用下边距隔开 */
 }
@@ -306,10 +322,46 @@ main blockquote {
     color: var(--muted);
 }
 
+main blockquote > p:last-child {
+    margin-bottom: 0;
+}
+
+.callout {
+    --callout-color: var(--accent);
+    margin: 1.5rem 0;
+    padding: 0.75rem 1rem;
+    border-inline-start: 4px solid var(--callout-color);
+    border-radius: 0.35rem;
+    background: color-mix(in srgb, var(--callout-color) 12%, var(--bg));
+}
+
+.callout[data-callout="question"] { --callout-color: #fd9800; }
+.callout-title { font-weight: 700; }
+.callout[data-callout="question"] > .callout-title::before {
+    content: "?";
+    display: inline-grid;
+    place-items: center;
+    width: 1.25em;
+    height: 1.25em;
+    margin-inline-end: 0.5em;
+    border: 1px solid var(--callout-color);
+    border-radius: 50%;
+    font: bold 0.85em/1 sans-serif;
+}
+.callout > summary { cursor: pointer; }
+.callout-title + * { margin-top: 0.65rem; }
+.callout > :last-child { margin-bottom: 0; }
+
+
 main img {
     max-width: 100%; /* 图片最宽不超过正文宽度 */
     height: auto; /* 高度按比例自动计算，不会变形 */
     border-radius: 6px; /* 轻微圆角 */
+}
+
+main img.post-image {
+    display: block;
+    margin-inline: auto;
 }
 
 /* 独立成行的数学公式块（Markdown 里用 $$ ... $$ 写的公式，由 KaTeX 生成）：
@@ -871,4 +923,114 @@ html {
     .terminal-output {
         font-size: 0.95rem;
     }
+}
+
+body:has(#board-page) {
+    max-width: 72rem;
+}
+
+/* 文章目录：宽屏放在正文右边，窄屏放在正文上方。 */
+body:has(.post-layout) {
+    max-width: 80rem;
+}
+
+.post-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 12rem;
+    grid-template-areas: "content toc";
+    gap: 3rem;
+    align-items: start;
+}
+
+.post-layout > article { grid-area: content; min-width: 0; }
+
+.post-toc {
+    grid-area: toc;
+    position: sticky;
+    top: 1.5rem;
+    max-height: calc(100vh - 3rem);
+    overflow: auto;
+    display: grid;
+    gap: 0.4rem;
+    padding-inline-start: 1rem;
+    border-inline-start: 1px solid var(--border);
+    overflow-wrap: anywhere;
+}
+
+.post-toc a {
+    min-width: 0;
+    padding-inline-start: calc(var(--level) * 0.65rem);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.post-toc a[aria-current="location"] {
+    color: var(--text);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    box-shadow: inset 3px 0 var(--accent);
+    padding-inline-start: calc(0.45rem + var(--level) * 0.65rem);
+    font-weight: 700;
+}
+
+@media (max-width: 760px) {
+    .post-layout {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "toc" "content";
+        gap: 1.5rem;
+    }
+    .post-toc { position: static; max-height: none; }
+}
+
+/* Markdown 独立段落 ::coin 和 ::vi */
+.math-lab {
+    --curve: color-mix(in srgb, #008d90 76%, var(--text));
+    margin: 1.8rem 0;
+    padding: 1rem 0;
+    border-block: 1px solid var(--border);
+    line-height: 1.55;
+    font-variant-numeric: tabular-nums;
+    text-align: left;
+    container-type: inline-size;
+}
+[data-style="pixel"] .math-lab { --curve: var(--text); }
+.math-lab :is(.lab-actions, .lab-key, .lab-stats) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .45rem 1rem;
+    font-size: .875rem;
+}
+.math-lab .lab-actions { margin: .8rem 0 1rem; gap: .45rem; }
+.math-lab button {
+    font: inherit;
+    color: inherit;
+    background: var(--bg);
+    padding: .35rem .65rem;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    cursor: pointer;
+}
+[data-style="pixel"] .math-lab button { border-radius: 0; border-color: currentColor; }
+.math-lab button:hover { border-color: var(--curve); color: var(--curve); }
+.math-lab :focus-visible { outline: 2px solid var(--curve); outline-offset: 2px; }
+.math-lab button:last-child, .math-lab small { margin-left: auto; }
+.math-lab .lab-key span::before {
+    content: ''; display: inline-block; width: 1.6rem; margin-right: .4rem;
+    vertical-align: middle; border-top: 3px dashed currentColor;
+}
+.math-lab .lab-key span + span::before { border-top: 3px solid var(--curve); }
+.math-lab svg { width: 100%; display: block; margin-block: .4rem; font: 12px system-ui; fill: currentColor; }
+.math-lab .lab-stats { background: color-mix(in srgb, var(--curve) 7%, transparent); padding: .65rem; text-align: center; }
+.math-lab .lab-stats div { flex: 1 0 20%; }
+.math-lab b { display: block; font-size: 1.125rem; }
+.math-lab .lab-controls { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem 1.8rem; margin: 1rem 0; font-size: .9rem; }
+.math-lab label span { float: right; font-weight: bold; }
+.math-lab input { display: block; width: 100%; height: 26px; margin: 0; accent-color: var(--curve); cursor: pointer; }
+.math-lab .lab-note { font-size: .86rem; }
+@container (max-width: 440px) {
+    .math-lab .lab-stats div { flex-basis: 40%; }
+    .math-lab .lab-controls { grid-template-columns: 1fr; gap: .25rem; }
+    .math-lab button { padding-inline: .38rem; }
+    .math-lab small { margin-left: 0; }
 }

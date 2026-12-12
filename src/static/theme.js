@@ -19,7 +19,8 @@
 
 // localStorage 是浏览器提供的"本地键值存储"，关掉浏览器数据也还在。
 // getItem 取出指定名字的值；如果从没存过，返回 null。
-const saved = localStorage.getItem("theme");
+let saved;
+try { saved = localStorage.getItem("theme"); } catch { /* Storage may be disabled. */ }
 // 只接受 "light" 和 "dark" 两个合法值，其他内容（包括 null）一律忽略。
 // || 表示"或"：两边任意一个成立，整个条件就成立。
 if (saved === "light" || saved === "dark") {
@@ -57,6 +58,76 @@ document.addEventListener("DOMContentLoaded", () => {
     // 1) 改属性 → CSS 变量立刻切换（渐变动画由 style.css 的 transition 负责）
     root.dataset.theme = next;
     // 2) 存起来，下次打开网页时第 1 步会读到它
-    localStorage.setItem("theme", next);
+    try { localStorage.setItem("theme", next); } catch { /* Keep the in-page preference. */ }
   });
+});
+
+// 视觉风格与亮暗模式分别保存，进文章或刷新时仍沿用访客选择。
+const appearanceRoot = document.documentElement;
+try {
+  if (localStorage.getItem('appearance') === 'pixel') appearanceRoot.dataset.style = 'pixel';
+} catch { /* 无法读取浏览器存储时使用默认外观。 */ }
+
+// 只在首页切换整套布局，文章页始终需要正文样式。
+function syncHomeStylesheet() {
+  const sheet = document.getElementById('default-home-style');
+  if (sheet) sheet.media = appearanceRoot.dataset.style === 'pixel' ? 'not all' : 'all';
+}
+syncHomeStylesheet();
+
+document.addEventListener('DOMContentLoaded', () => {
+  const button = document.getElementById('pixel-toggle');
+  if (!button) return;
+  button.setAttribute('aria-pressed', String(appearanceRoot.dataset.style === 'pixel'));
+  button.addEventListener('click', () => {
+    const enabled = appearanceRoot.dataset.style !== 'pixel';
+    if (enabled) appearanceRoot.dataset.style = 'pixel';
+    else delete appearanceRoot.dataset.style;
+    syncHomeStylesheet();
+    button.setAttribute('aria-pressed', String(enabled));
+    try {
+      if (enabled) localStorage.setItem('appearance', 'pixel');
+      else localStorage.removeItem('appearance');
+    } catch { /* 当前页的切换仍然生效。 */ }
+  });
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+  document.querySelector('[data-default-template]')?.addEventListener('click', () => {
+    document.getElementById('pixel-toggle').click();
+    document.getElementById('pixel-toggle').focus();
+  });
+  const homeButton = document.querySelector('[data-home-theme]');
+  if (!homeButton) return;
+  const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+  const paint = () => {
+    const current = appearanceRoot.dataset.theme || (systemTheme.matches ? 'dark' : 'light');
+    const next = current === 'dark' ? 'light' : 'dark';
+    homeButton.querySelector('span').textContent = next;
+    homeButton.setAttribute('aria-label', `Switch to ${next} mode`);
+    homeButton.querySelector('[data-icon="moon"]').toggleAttribute('hidden', next !== 'dark');
+    homeButton.querySelector('[data-icon="sun"]').toggleAttribute('hidden', next !== 'light');
+  };
+  const themeButton = document.getElementById('theme-toggle');
+  homeButton.addEventListener('click', () => themeButton.click());
+  themeButton.addEventListener('click', paint);
+  systemTheme.addEventListener('change', paint);
+  paint();
+});
+
+// 返回页首，并让下一次 Tab 从页眉开始。
+document.addEventListener('DOMContentLoaded', () => {
+  const topButton = document.getElementById('back-to-top');
+  const update = () => {
+    const hidden = window.scrollY < 80;
+    if (topButton.hidden !== hidden) topButton.hidden = hidden;
+  };
+  window.addEventListener('scroll', update, { passive: true });
+  window.addEventListener('pageshow', update);
+  topButton.addEventListener('click', () => {
+    document.body.focus({ preventScroll: true });
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, behavior: reduce ? 'instant' : 'smooth' });
+  });
+  update();
 });

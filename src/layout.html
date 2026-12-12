@@ -6,17 +6,30 @@
     <title>{{title}}</title>
     <link rel="icon" href="/favicon.ico">
     <link rel="stylesheet" href="/katex/katex.min.css">
-    <link rel="stylesheet" href="/style.css">
+    <link rel="stylesheet" href="/style.css"{{homeStyle}}>
+    <link rel="stylesheet" href="/pixel/style.css">
     <script src="/theme.js"></script>
 </head>
-<body>
+<body tabindex="-1">
     <header>
         <a href="/">Xyanya's Blog</a>
-        <button id="theme-toggle" aria-label="切换亮暗主题">◐</button>
+        <nav class="px-nav pixel-only" aria-label="Site navigation"><a href="/#pixel-posts">Posts</a>{{pixelNav}}</nav>
+        <div class="appearance-controls">
+            <button id="pixel-toggle" type="button" aria-pressed="false">Pixel template</button>
+            <button id="theme-toggle" aria-label="Toggle light or dark theme">◐</button>
+            {{homeAbout}}
+        </div>
     </header>
     <main>
         {{content}}
     </main>
     
+    <footer class="px-footer pixel-only"><a href="/">Home</a><small>Template by · <a href="https://github.com/xinrui-z/xinrui-z.github.io">Xinrui Zhou</a></small></footer>
+    <button id="back-to-top" type="button" aria-label="Back to top" title="Back to top" hidden>
+        <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+            <path class="round-arrow" d="M5 11l7-7 7 7M12 4v16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <path class="pixel-arrow" d="M10 3h4v3h3v3h3v4h-3v-2h-3v10h-4V11H7v2H4V9h3V6h3z" fill="currentColor"/>
+        </svg>
+    </button>
 </body>
 </html>

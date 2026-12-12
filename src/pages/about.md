@@ -1,5 +1,6 @@
 ---
 title: 关于我
+homeTitle: About
 ---
 
 # 关于我
