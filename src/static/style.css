@@ -1034,3 +1034,16 @@ body:has(.post-layout) {
     .math-lab button { padding-inline: .38rem; }
     .math-lab small { margin-left: 0; }
 }
+
+/* 变分推断轨迹，与密度图同步。 */
+.math-lab[data-lab="vi-step"] .vi-scrub { display:flex; align-items:center; gap:1rem; white-space:nowrap; font-size:.88rem; margin-bottom:.65rem; }
+.math-lab .vi-scrub input { min-width:0; }
+.math-lab .vi-pair { display:grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap:1rem; margin:.6rem 0; font-size:.85rem; }
+.math-lab .vi-play { background:var(--curve); color:var(--bg); min-width:4.4rem; }
+.math-lab .vi-play:hover { color:var(--bg); border-color:var(--text); }
+.math-lab button:disabled { opacity:.45; cursor:default; }
+.math-lab .vi-equation { text-align:center; font-size:.87rem; margin-top:.65rem; }
+.math-lab[data-lab="vi-step"] .lab-controls { grid-template-columns: repeat(3,minmax(0,1fr)); }
+@container (max-width: 560px) {
+    .math-lab .vi-pair, .math-lab[data-lab="vi-step"] .lab-controls { grid-template-columns: minmax(0,1fr); gap:.25rem; }
+}

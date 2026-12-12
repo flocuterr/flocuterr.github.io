@@ -94,14 +94,14 @@
       </g>`).join('');
   }
 
-  function plot(svg, { curves, ticks, axis, legend, estimates }) {
+  function plot(svg, { curves, ticks, axis, legend, estimates, ceiling }) {
     const w = Math.max(250, Math.floor(svg.getBoundingClientRect().width));
     const right = w - 16, base = w < 440 ? 165 : 202;
     const lo = ticks[0], hi = ticks.at(-1);
     const X = x => 41 + (right - 41) * (x - lo) / (hi - lo);
     const samples = curves.map(fn => range(1201, i => fn(lo + (hi - lo) * i / 1200)));
     const peak = Math.max(...samples.flat());
-    const top = Math.ceil(peak * (peak < 1 ? 10 : 1)) / (peak < 1 ? 10 : 1);
+    const top = ceiling ?? Math.ceil(peak * (peak < 1 ? 10 : 1)) / (peak < 1 ? 10 : 1);
     const Y = y => base - (base - 14) * y / top;
     const paths = samples.map(values => values.map((v, i) =>
       `${i ? 'L' : 'M'}${(41 + (right - 41) * i / 1200).toFixed(2)} ${Y(v).toFixed(2)}`).join(''));
@@ -121,7 +121,135 @@
        </g>` + (estimates ? coinGuides(estimates, X, w, base) : '');
   }
 
+  // θ ~ N(0,4), x | θ ~ N(θ,1), x=2.5。只用联合密度和熵更新参数。
+  // 解析后验与证据仅用于对照，未参与梯度计算。
+  function ascent(startMu, startSd, rate) {
+    let mu = startMu, sd = startSd;
+    return range(61, () => {
+      const joint = -Math.log(4 * Math.PI) - (mu ** 2 + sd ** 2) / 8
+        - ((2.5 - mu) ** 2 + sd ** 2) / 2;
+      const entropy = .5 * Math.log(2 * Math.PI * Math.E * sd ** 2);
+      const step = { mu, sd, joint, entropy, bound: joint + entropy };
+      mu += rate * (2.5 - 1.25 * mu);
+      sd += rate * (1 / sd - 1.25 * sd);
+      return step;
+    });
+  }
+
+  function inference(root) {
+    const evidence = Math.log(normal(2.5, 0, Math.sqrt(5)));
+    const posteriorSd = Math.sqrt(.8);
+    root.innerHTML = `
+      <strong>一个点，代表一个分布</strong>
+      <div class="lab-note">先验 θ ∼ N(0, 4)，观测模型 x | θ ∼ N(θ, 1)，观测值 x = 2.5。虚线是解析后验 N(2, 0.8)，第二个参数为方差。</div>
+      <div class="lab-actions">
+        <button type="button" class="vi-play">播放</button><button type="button">上一步</button>
+        <button type="button">下一步</button><button type="button">重置</button>
+      </div>
+      <div class="vi-scrub"><input type="range" aria-label="优化步数" min="0" max="60" value="0"><span></span></div>
+      <div class="lab-key"><span>后验 p(θ | x)</span><span>近似 q(θ)</span><small>概率密度</small></div>
+      <svg role="img"></svg>
+      <div class="vi-pair">
+        <div>参数轨迹 · 横轴 μ，纵轴 σ<svg role="img" aria-label="横轴均值，纵轴标准差，圆点为当前分布，十字为最优点"></svg></div>
+        <div>ELBO · 虚线为 log p(x)<svg role="img" aria-label="证据下界随迭代步数的变化"></svg></div>
+      </div>
+      <div class="lab-stats"></div>
+      <div class="vi-equation"></div>
+      <div class="lab-controls">
+        ${[['初始均值 μ',-3,3,.1,-1.5],['初始标准差 σ',.4,2,.05,1.9],['学习率',.03,.2,.01,.1]].map(([name,min,max,step,value]) =>
+          `<label>${name}<span></span><input aria-label="${name}" type="range" min="${min}" max="${max}" step="${step}" value="${value}"></label>`).join('')}
+      </div>
+      <div class="lab-note">等高线上的分布有相同的 ELBO，十字标出解析后验。每一步沿 ELBO 的梯度更新 μ 和 σ。调整初值或学习率会从第 0 步重新计算。</div>`;
+    const [play, back, next, reset] = root.querySelectorAll('button');
+    const [slider, ...controls] = root.querySelectorAll('input');
+    const [density, trail, history] = root.querySelectorAll('svg');
+    let states, index = 0, timer;
+    const line = (pts, color = 'currentColor', weight = 1) =>
+      `<polyline points="${pts.join(' ')}" stroke="${color}" stroke-width="${weight}" fill="none" stroke-linejoin="round"/>`;
+    const dot = (x, y) => `<circle cx="${x}" cy="${y}" r="4" fill="var(--curve)" stroke="var(--bg)"/>`;
+    const label = (x,y,t,anchor='middle') => `<text x="${x}" y="${y}" text-anchor="${anchor}">${t}</text>`;
+    function charts() {
+      const width = Math.max(230, Math.floor(trail.getBoundingClientRect().width));
+      const right = width - 14;
+      for (const svg of [trail, history]) svg.setAttribute('viewBox', `0 0 ${width} 151`);
+      const x = mu => 34 + (right - 34) * (mu + 3.2) / 6.4;
+      const y = sd => 125 - (sd - .2) * 57;
+      // KL = (μ−2)²/1.6 + (σ²/0.8−1−log(σ²/0.8))/2。逐行求等高线内部的左右边界。
+      let bands = '';
+      for (const level of [16, 9, 5, 2.5, 1, .35, .08, .01]) {
+        const left = [], opposite = [];
+        for (let i=0; i<=200; i++) {
+          const s = .2 + i / 100, r = s*s/.8;
+          const d = level - (r - 1 - Math.log(r))/2;
+          if (d < 0) continue;
+          const span = Math.sqrt(1.6*d);
+          left.push(`${x(Math.max(-3.2,2-span))},${y(s)}`);
+          opposite.push(`${x(Math.min(3.2,2+span))},${y(s)}`);
+        }
+        bands += `<polygon points="${left.concat(opposite.reverse()).join(' ')}" fill="var(--curve)" fill-opacity=".065" stroke="currentColor" stroke-opacity=".16"/>`;
+      }
+      trail.innerHTML = bands + [-3,0,2,3].map(t=>label(x(t),143,t)).join('')
+        + [.4,1,2].map(t=>label(28,y(t)+4,t,'end')).join('')
+        + `<path d="M${x(2)-7} ${y(posteriorSd)}h14m-7 -7v14" stroke="currentColor" stroke-width="2"/><g></g>`;
+      const floor = Math.min(states[0].bound,evidence-.05);
+      const X = i => 62+(right-62)*i/(states.length-1);
+      const Y = v => 14+108*(evidence-v)/(evidence-floor);
+      history.innerHTML = `<path d="M62 14H${right}" stroke="currentColor" stroke-dasharray="5 4"/>
+        <path d="M62 122H${right}" stroke="currentColor" opacity=".2"/>`
+        + label(56,18,fmt(evidence),'end') + label(56,126,fmt(floor),'end')
+        + [0,30,60].map(t=>label(X(t),143,t)).join('') + '<g></g>';
+      states.forEach(({mu,sd,bound},i)=>{
+        states[i].point = [x(mu),y(sd)];
+        states[i].score = [X(i),Y(bound)];
+      });
+    }
+    function draw() {
+      const s = states[index];
+      slider.value = index;
+      slider.nextElementSibling.textContent = `第 ${index} / 60 步`;
+      back.disabled = !index;
+      next.disabled = index === states.length-1;
+      play.textContent = timer ? '暂停' : next.disabled ? '重播' : '播放';
+      plot(density, { curves: [v=>normal(v,2,posteriorSd),v=>normal(v,s.mu,s.sd)],
+        ticks: [-6,-4,-2,0,2,4,6], axis: '参数 θ', legend: ['后验 p','近似 q'],
+        ceiling: Math.max(.5, Math.ceil(4 / Math.min(states[0].sd,posteriorSd))/10) });
+      for (const [svg,key] of [[trail,'point'],[history,'score']]) {
+        svg.querySelector('g').innerHTML = line(states.slice(0,index+1).map(t=>t[key].join(',')),'var(--curve)',2)
+          + dot(...s[key]);
+      }
+      root.querySelector('.lab-stats').innerHTML = [['均值 μ',s.mu],['标准差 σ',s.sd],['ELBO',s.bound],['KL(q ‖ p)',Math.max(0,evidence-s.bound)]]
+        .map(([name,v])=>`<div>${name}<b>${name.startsWith('KL') && v < .0005 ? '&lt;0.001' : fmt(v)}</b></div>`).join('');
+      root.querySelector('.vi-equation').textContent = `期望对数联合密度 ${fmt(s.joint)} ＋ 熵 ${fmt(s.entropy)} ≈ ELBO ${fmt(s.bound)}`;
+    }
+    function stop() { clearInterval(timer); timer = null; }
+    function seek(i) { stop(); index=i; draw(); }
+    function start() {
+      stop();
+      const values = controls.map(el=>el.valueAsNumber);
+      controls.forEach(el=>el.previousElementSibling.textContent=el.valueAsNumber.toFixed(2));
+      states = ascent(...values);
+      charts(); seek(0);
+    }
+    play.onclick = () => {
+      if (timer) return seek(index);
+      if (next.disabled) index = 0;
+      timer = setInterval(()=>{
+        if (++index === states.length-1) stop();
+        draw();
+      },180);
+      draw();
+    };
+    back.onclick = ()=>seek(index-1);
+    next.onclick = ()=>seek(index+1);
+    reset.onclick = ()=>seek(0);
+    slider.oninput = ()=>seek(slider.valueAsNumber);
+    controls.forEach(el=>el.oninput=start);
+    start();
+    new ResizeObserver(()=>{charts();draw();}).observe(trail);
+  }
+
   for (const root of document.querySelectorAll('.math-lab')) {
+    if (root.dataset.lab === 'vi-step') { inference(root); continue; }
     const isCoin = root.dataset.lab === 'coin';
     const controls = isCoin ? [['投掷次数 n', 1, 1000, 1], ['正面次数 h', 0, 10, 1],
       ['先验 α', 1, 30, 1], ['先验 β', 1, 30, 1]] :

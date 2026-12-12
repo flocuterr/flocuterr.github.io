@@ -42,6 +42,7 @@ import {
 // （"src" + "/" + "posts"），交给它处理更安全：
 //   join(a, b)       把几段拼成一个路径        join("src", "posts") → "src/posts"
 //   basename(p, ext) 取路径最后一段并去掉后缀  basename("a/hello.md", ".md") → "hello"
+import { createHash } from "node:crypto";
 import { join, basename } from "node:path";
 // 第三方库（都在 package.json 的 dependencies 里声明，用 npm install 装到 node_modules/）：
 //   marked：把 Markdown 文本转换成 HTML
@@ -68,7 +69,17 @@ setupWikiImages();
 
 // 读取页面模板全文。"utf8" 表示按 UTF-8 编码读成字符串（否则是二进制数据）。
 // 模板里有 {{title}}、{{content}} 两个占位符，稍后会被替换成真实内容。
-const layout = readFileSync(join(SRC, "layout.html"), "utf8");
+const layout = readTemplate("layout.html");
+
+// 仅处理模板里的本地脚本和样式。内容变化时更新 URL，避免新页面复用旧版资源。
+function readTemplate(...parts) {
+  const html = readFileSync(join(SRC, ...parts), "utf8");
+  return html.replace(/(src|href)="\/(pixel\/)?([\w-]+\.(?:js|css))"/g, (_, attr, pixel, file) => {
+    const dir = pixel ? join(SRC, "pixel", "assets") : join(SRC, "static");
+    const hash = createHash("sha256").update(readFileSync(join(dir, file))).digest("hex").slice(0, 12);
+    return `${attr}="/${pixel ?? ""}${file}?v=${hash}"`;
+  });
+}
 
 // 读取 GitHub 的章鱼猫图标。SVG 是一种"用文字描述图形"的图片格式，
 // 所以图标文件能像文本一样读进来，再由 renderProfile 原样嵌进首页
@@ -567,10 +578,10 @@ function renderPost(markdown, assetsDir) {
   let hasLab = false;
   for (const [index, token] of tokens.entries()) {
     // 独立段落中的实验标记，代码示例和引用保持原样。
-    const lab = token.type === 'paragraph' && /^::(coin|vi)$/.exec(token.text.trim());
+    const lab = token.type === 'paragraph' && /^::(coin|vi|vi-step)$/.exec(token.text.trim());
     if (lab) {
       hasLab = true;
-      const hint = lab[1] === 'coin' ? '比较硬币的先验与后验' : '比较双峰后验与高斯近似';
+      const hint = { coin: '比较硬币的先验与后验', vi: '比较双峰后验与高斯近似', 'vi-step': '观察变分推断的优化过程' }[lab[1]];
       const text = `<div class="math-lab" data-lab="${lab[1]}">${hint}（请启用 JavaScript）</div>`;
       tokens[index] = { type: 'html', raw: token.raw, text, block: true };
       continue;
@@ -585,12 +596,15 @@ function renderPost(markdown, assetsDir) {
   if (hasLab) {
     // 优先使用笔记自带的脚本，其他文章可复用唯一一份实验脚本。
     let src = './math-lab.js';
+    let labDir = assetsDir;
     if (!assetsDir || !existsSync(join(assetsDir, 'math-lab.js'))) {
       const owners = posts.filter(p => p.assetsDir && existsSync(join(p.assetsDir, 'math-lab.js')));
       if (owners.length !== 1) throw new Error('无法确定交互实验脚本，请在笔记目录放置 math-lab.js');
+      labDir = owners[0].assetsDir;
       src = `/posts/${encodeURIComponent(owners[0].slug)}/math-lab.js`;
     }
-    body += `<script defer src="${src}"></script>`;
+    const version = createHash('sha256').update(readFileSync(join(labDir, 'math-lab.js'))).digest('hex').slice(0, 12);
+    body += `<script defer src="${src}?v=${version}"></script>`;
   }
   if (!headings.length) return body;
 
@@ -741,7 +755,7 @@ function renderTimeline() {
   }
   if (!data.limbs.length) return '';
   data.marks.sort((a, b) => a.date.localeCompare(b.date));
-  return render(readFileSync(join(SRC, 'pixel', 'timeline.html'), 'utf8'), {
+  return render(readTemplate('pixel', 'timeline.html'), {
     year: start.slice(0, 4),
     title: title.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;'),
     data: JSON.stringify(data).replaceAll('<', '\\u003c'),
@@ -750,7 +764,7 @@ function renderTimeline() {
 
 // 像素首页
 function renderPixelHome() {
-  const template = readFileSync(join(SRC, "pixel", "home.html"), "utf8");
+  const template = readTemplate("pixel", "home.html");
   const avatar = profile.avatar === "/avatar.png" ? "/pixel/avatar.png" : profile.avatar;
   const portrait = avatar ? `<figure class="avatar"><figcaption class="avatar-head">${profile.name}</figcaption><div class="avatar-screen"><img src="${avatar}" alt="${profile.name}’s portrait" width="128" height="128"></div></figure>` : "";
   const facts = ['Work', 'Learning', 'Gaming', 'Thinking'].map(label => {
