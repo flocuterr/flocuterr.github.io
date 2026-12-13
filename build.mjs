@@ -187,6 +187,8 @@ console.log(`构建完成：${posts.length} 篇文章、${pages.length} 个独�
 //       file = 文件名，仅用于报错时告诉你是哪个文件出了问题
 // 返回：{ title: "...", date: "...", body: "正文" }
 function parseFrontMatter(raw, file) {
+  // 兼容 Windows 的 CRLF 和 UTF-8 BOM，统一后再解析元信息与正文。
+  raw = raw.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   // 用"正则表达式"把文本切成三段。正则写在两个 / 之间，逐段解释：
   //   ^            从文本的最开头开始匹配
   //   ---\n        第一行的 ---（\n 表示换行）

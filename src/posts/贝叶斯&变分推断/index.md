@@ -1,6 +1,6 @@
 ---
 title: 【理论学习】从一枚硬币到神经网络，理解贝叶斯估计与变分推断
-homeTitle: [Theory Notes] From Coin Tosses to Neural Networks — Bayesian Estimation and Variational Inference
+homeTitle: [Variational Inference@1] From Coin Tosses to Neural Networks — Bayesian Estimation and Variational Inference
 date: 2026-12-12
 ---
 <span id="board-page" hidden></span>
