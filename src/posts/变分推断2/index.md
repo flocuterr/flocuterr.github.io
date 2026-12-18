@@ -88,16 +88,9 @@ $$
 -D_{\mathrm{KL}}  
 \left(q_\phi(z|x)\parallel p_\theta(z|x)\right)  
 \end{aligned}  $$
+
 整理得到
-$$  
-\boxed{  
-\log p_\theta(x)  
-=  
-\mathrm{ELBO}  
-+  
-D_{\mathrm{KL}}  
-(q_\phi(z|x)\parallel p_\theta(z|x))  
-}  $$
+$$  \boxed{\log p_\theta(x)  =  \mathrm{ELBO} + D_{\mathrm{KL}}(q_\phi(z|x \parallel p_\theta(z|x))}$$
 
 对于固定的解码器参数 $\theta$：
 
